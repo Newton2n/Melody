@@ -67,6 +67,12 @@ interface PlaybackLibraryState {
   status: PlaybackStatus;
 }
 
+interface PlaybackProgressState {
+  duration: number;
+  isPlaying: boolean;
+  position: number;
+}
+
 const emptySnapshot: PlaybackSnapshot = {
   queue: [],
   queueIndex: null,
@@ -82,6 +88,7 @@ const emptySnapshot: PlaybackSnapshot = {
 const PlaybackContext = createContext<PlaybackContextValue | null>(null);
 const PlaybackActionsContext = createContext<PlaybackActions | null>(null);
 const PlaybackLibraryContext = createContext<PlaybackLibraryState | null>(null);
+const PlaybackProgressContext = createContext<PlaybackProgressState | null>(null);
 
 interface PlaybackProviderProps {
   children: ReactNode;
@@ -206,6 +213,15 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
     [snapshot.currentSong, snapshot.playbackState, snapshot.repeatMode, status],
   );
 
+  const progressState = useMemo<PlaybackProgressState>(
+    () => ({
+      duration: snapshot.duration,
+      isPlaying: snapshot.playbackState === 'playing' || snapshot.playbackState === 'buffering',
+      position: snapshot.position,
+    }),
+    [snapshot.duration, snapshot.playbackState, snapshot.position],
+  );
+
   const value = useMemo<PlaybackContextValue>(
     () => ({
       ...snapshot,
@@ -221,7 +237,9 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
   return (
     <PlaybackActionsContext.Provider value={actions}>
       <PlaybackLibraryContext.Provider value={libraryState}>
-        <PlaybackContext.Provider value={value}>{children}</PlaybackContext.Provider>
+        <PlaybackProgressContext.Provider value={progressState}>
+          <PlaybackContext.Provider value={value}>{children}</PlaybackContext.Provider>
+        </PlaybackProgressContext.Provider>
       </PlaybackLibraryContext.Provider>
     </PlaybackActionsContext.Provider>
   );
@@ -247,6 +265,14 @@ export function usePlaybackLibrary(): PlaybackLibraryState {
   const context = useContext(PlaybackLibraryContext);
   if (!context) {
     throw new Error('usePlaybackLibrary must be used inside PlaybackProvider.');
+  }
+  return context;
+}
+
+export function usePlaybackProgress(): PlaybackProgressState {
+  const context = useContext(PlaybackProgressContext);
+  if (!context) {
+    throw new Error('usePlaybackProgress must be used inside PlaybackProvider.');
   }
   return context;
 }

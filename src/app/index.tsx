@@ -1,12 +1,11 @@
 import { router } from 'expo-router';
 import { Image } from 'expo-image';
-import { Check, Search, Shuffle, SlidersHorizontal, X } from 'lucide-react-native';
+import { Search, Shuffle, SlidersHorizontal, X } from 'lucide-react-native';
 import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
   Linking,
-  Modal,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -15,27 +14,26 @@ import {
   View,
   type ListRenderItemInfo,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { EmptyLibraryState } from '@/components/common/empty-library-state';
+import { SectionHeading } from '@/components/common/section-heading';
 import { SongRow } from '@/components/music/song-row';
+import { SortSheet } from '@/components/music/sort-sheet';
 import { Colors } from '@/constants/colors';
-import { AppConfig, Spacing } from '@/constants/config';
+import { AppConfig, Layout, Radius, Spacing, Typography } from '@/constants/config';
 import { useMusicLibrary } from '@/hooks/useMusicLibrary';
 import { usePlaybackActions, usePlaybackLibrary } from '@/hooks/usePlayback';
 import { shuffleSongs } from '@/utils/shuffle-songs';
 import { SongSortOptions, sortSongs, type SongSortMode } from '@/utils/sort-songs';
 import type { Song } from '@/types/music';
 
-const LibraryCategories = ['Songs'] as const;
-
 export default function HomeScreen() {
   const [query, setQuery] = useState('');
-  const [searchVisible, setSearchVisible] = useState(false);
   const [sortMode, setSortMode] = useState<SongSortMode>('nameAsc');
   const [shuffleOrder, setShuffleOrder] = useState<string[]>([]);
   const [sortMenuVisible, setSortMenuVisible] = useState(false);
-  const insets = useSafeAreaInsets();
+  const [searchFocused, setSearchFocused] = useState(false);
   const { songs, status, error, canAskAgain, refresh, requestPermission } = useMusicLibrary();
   const { currentSong, isPlaying } = usePlaybackLibrary();
   const { playQueue } = usePlaybackActions();
@@ -57,6 +55,14 @@ export default function HomeScreen() {
       ),
     );
   }, [query, sortedSongs]);
+
+  const hasDateAdded = useMemo(
+    () => songs.some((song) => song.dateAdded !== null),
+    [songs],
+  );
+
+  const currentSortLabel =
+    SongSortOptions.find((option) => option.value === sortMode)?.label ?? 'Name: A to Z';
 
   const playSong = useCallback(
     (song: Song) => {
@@ -134,8 +140,8 @@ export default function HomeScreen() {
           <Pressable
             accessibilityRole="button"
             onPress={canAskAgain ? requestPermission : openSettings}
-            style={styles.actionButton}>
-            <Text style={styles.actionButtonText}>
+            style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
+            <Text style={styles.primaryButtonText}>
               {canAskAgain ? 'Allow audio access' : 'Open app settings'}
             </Text>
           </Pressable>
@@ -150,8 +156,11 @@ export default function HomeScreen() {
             title="Could not scan your library"
             message={error ?? 'Please try again.'}
           />
-          <Pressable accessibilityRole="button" onPress={refresh} style={styles.actionButton}>
-            <Text style={styles.actionButtonText}>Try again</Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={refresh}
+            style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
+            <Text style={styles.primaryButtonText}>Try again</Text>
           </Pressable>
         </View>
       );
@@ -187,7 +196,7 @@ export default function HomeScreen() {
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.screen}>
         <View style={styles.header}>
-          <View style={styles.brandRow}>
+          <View style={styles.topBar}>
             <View style={styles.brand}>
               <Image
                 contentFit="contain"
@@ -196,189 +205,103 @@ export default function HomeScreen() {
               />
               <Text style={styles.brandText}>{AppConfig.appName}</Text>
             </View>
-            <View style={styles.categoryList}>
-              {LibraryCategories.map((category) => (
-                <View key={category} style={styles.categorySlot}>
-                  <View
-                    accessibilityLabel={
-                      category === 'Songs' ? category : `${category}, not available yet`
-                    }
-                    accessibilityRole="tab"
-                    accessibilityState={{
-                      disabled: category !== 'Songs',
-                      selected: category === 'Songs',
-                    }}
-                    accessible
-                    style={[
-                      styles.categoryChip,
-                      category === 'Songs' && styles.selectedCategoryChip,
-                    ]}>
-                    <Text
-                      style={[
-                        styles.categoryText,
-                        category === 'Songs' && styles.selectedCategoryText,
-                      ]}>
-                      {category}
-                    </Text>
-                  </View>
-                </View>
-              ))}
-            </View>
-          </View>
-
-          <View style={styles.libraryActions}>
-            <Text style={styles.songCount}>
-              {songs.length} {songs.length === 1 ? 'song' : 'songs'}
-            </Text>
-            <View style={styles.actionButtons}>
-              <Pressable
-                accessibilityLabel={searchVisible ? 'Close song search' : 'Search songs'}
-                accessibilityRole="button"
-                onPress={() => {
-                  setSearchVisible((visible) => !visible);
-                  setQuery('');
-                }}
-                style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}>
-                {searchVisible ? (
-                  <X color={Colors.secondary} size={18} />
-                ) : (
-                  <Search color={Colors.secondary} size={18} />
-                )}
-              </Pressable>
+            <View style={styles.topActions}>
               <Pressable
                 accessibilityLabel="Shuffle all songs"
                 accessibilityRole="button"
                 disabled={songs.length === 0}
                 onPress={shuffleAll}
                 style={({ pressed }) => [
-                  styles.iconButton,
+                  styles.actionButton,
                   songs.length === 0 && styles.disabledButton,
                   pressed && songs.length > 0 && styles.pressed,
                 ]}>
-                <Shuffle color={Colors.secondary} size={18} />
+                <Shuffle color={Colors.accent} size={19} strokeWidth={2} />
               </Pressable>
               <Pressable
-                accessibilityLabel="Sort songs"
+                accessibilityLabel={`Sort songs, currently ${currentSortLabel}`}
                 accessibilityRole="button"
                 onPress={() => setSortMenuVisible(true)}
-                style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}>
-                <SlidersHorizontal color={Colors.secondary} size={18} />
+                style={({ pressed }) => [styles.actionButton, pressed && styles.pressed]}>
+                <SlidersHorizontal color={Colors.secondary} size={19} strokeWidth={2} />
+                {sortMode !== 'nameAsc' ? <View style={styles.activeDot} /> : null}
               </Pressable>
             </View>
           </View>
-          {searchVisible ? (
-            <View style={styles.searchBox}>
-              <Search color={Colors.secondary} size={18} />
-              <TextInput
-                accessibilityLabel="Search songs, artists and albums"
-                autoCapitalize="none"
-                autoFocus
-                placeholder="Search songs and artists"
-                placeholderTextColor={Colors.muted}
-                returnKeyType="search"
-                style={styles.searchInput}
-                value={query}
-                onChangeText={setQuery}
-              />
-              {query.length > 0 ? (
-                <Pressable
-                  accessibilityLabel="Clear search"
-                  accessibilityRole="button"
-                  hitSlop={8}
-                  onPress={() => setQuery('')}
-                  style={styles.clearButton}>
-                  <X color={Colors.secondary} size={18} />
-                </Pressable>
-              ) : null}
-            </View>
-          ) : null}
+
+          <View style={[styles.searchBox, searchFocused && styles.searchBoxFocused]}>
+            <Search
+              color={searchFocused ? Colors.accent : Colors.muted}
+              size={18}
+              strokeWidth={2}
+            />
+            <TextInput
+              accessibilityLabel="Search songs, artists and albums"
+              autoCapitalize="none"
+              onBlur={() => setSearchFocused(false)}
+              onChangeText={setQuery}
+              onFocus={() => setSearchFocused(true)}
+              placeholder="Search songs, artists, albums"
+              placeholderTextColor={Colors.muted}
+              returnKeyType="search"
+              selectionColor={Colors.accent}
+              style={styles.searchInput}
+              value={query}
+            />
+            {query.length > 0 ? (
+              <Pressable
+                accessibilityLabel="Clear search"
+                accessibilityRole="button"
+                hitSlop={8}
+                onPress={() => setQuery('')}
+                style={styles.clearButton}>
+                <X color={Colors.secondary} size={17} strokeWidth={2} />
+              </Pressable>
+            ) : null}
+          </View>
+
+          <View style={styles.sectionRow}>
+            <SectionHeading title="Songs" />
+            <Text style={styles.songCount}>
+              {filteredSongs.length.toLocaleString()}
+              {query ? ` of ${songs.length.toLocaleString()}` : ''}{' '}
+              {songs.length === 1 ? 'song' : 'songs'}
+            </Text>
+          </View>
         </View>
 
         <FlatList
-          data={filteredSongs}
-          initialNumToRender={8}
-          keyExtractor={(song) => song.id}
-          keyboardShouldPersistTaps="handled"
-          maxToRenderPerBatch={8}
-          renderItem={renderSong}
-          ListEmptyComponent={renderListEmpty}
           contentContainerStyle={styles.listContent}
+          data={filteredSongs}
+          initialNumToRender={12}
+          keyboardShouldPersistTaps="handled"
+          keyExtractor={(song) => song.id}
+          ListEmptyComponent={renderListEmpty}
+          maxToRenderPerBatch={12}
           refreshControl={
             <RefreshControl
               colors={[Colors.accent]}
               onRefresh={refresh}
+              progressBackgroundColor={Colors.surface}
               refreshing={status === 'loading'}
               tintColor={Colors.accent}
             />
           }
+          renderItem={renderSong}
           showsVerticalScrollIndicator={false}
           style={styles.list}
           updateCellsBatchingPeriod={50}
-          windowSize={5}
+          windowSize={7}
         />
       </View>
 
-      <Modal
-        animationType="fade"
-        onRequestClose={() => setSortMenuVisible(false)}
-        transparent
-        visible={sortMenuVisible}>
-        <Pressable
-          accessibilityLabel="Close sort options"
-          onPress={() => setSortMenuVisible(false)}
-          style={styles.modalBackdrop}>
-          <Pressable
-            onPress={(event) => event.stopPropagation()}
-            style={[
-              styles.sortSheet,
-              { paddingBottom: Math.max(insets.bottom, Spacing.xl) },
-            ]}>
-            <View style={styles.sheetHeading}>
-              <View>
-                <Text style={styles.sheetTitle}>Sort songs</Text>
-                <Text style={styles.sheetSubtitle}>Choose how your library is arranged</Text>
-              </View>
-              <Pressable
-                accessibilityLabel="Close sort options"
-                accessibilityRole="button"
-                hitSlop={8}
-                onPress={() => setSortMenuVisible(false)}
-                style={styles.closeButton}>
-                <X color={Colors.secondary} size={20} />
-              </Pressable>
-            </View>
-            {SongSortOptions.map((option) => (
-              <Pressable
-                accessibilityRole="radio"
-                accessibilityState={{ checked: sortMode === option.value }}
-                key={option.value}
-                onPress={() => chooseSortMode(option.value)}
-                style={({ pressed }) => [
-                  styles.sortOption,
-                  sortMode === option.value && styles.selectedOption,
-                  pressed && styles.pressed,
-                ]}>
-                <Text
-                  style={[
-                    styles.sortOptionText,
-                    sortMode === option.value && styles.selectedOptionText,
-                  ]}>
-                  {option.label}
-                </Text>
-                {sortMode === option.value ? (
-                  <Check color={Colors.accent} size={18} />
-                ) : null}
-              </Pressable>
-            ))}
-            {!songs.some((song) => song.dateAdded !== null) ? (
-              <Text style={styles.timestampNote}>
-                Android’s media library does not expose its DATE_ADDED timestamp here. Tracks
-                without one stay at the end in their original relative order.
-              </Text>
-            ) : null}
-          </Pressable>
-        </Pressable>
-      </Modal>
+      <SortSheet
+        hasDateAdded={hasDateAdded}
+        onClose={() => setSortMenuVisible(false)}
+        onSelect={chooseSortMode}
+        sortMode={sortMode}
+        visible={sortMenuVisible}
+      />
     </SafeAreaView>
   );
 }
@@ -397,14 +320,14 @@ const styles = StyleSheet.create({
     maxWidth: AppConfig.maxContentWidth,
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.sm,
-    paddingBottom: Spacing.xs,
+    paddingBottom: Spacing.sm,
   },
-  brandRow: {
-    minHeight: 40,
+  topBar: {
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: Spacing.sm,
+    marginBottom: Spacing.md,
   },
   brand: {
     flexDirection: 'row',
@@ -412,66 +335,40 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
   },
   brandLogo: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
+    width: 32,
+    height: 32,
+    borderRadius: Radius.sm,
   },
   brandText: {
+    ...Typography.brand,
     color: Colors.text,
-    fontSize: 17,
-    fontWeight: '700',
-    letterSpacing: 0.2,
   },
-  categoryList: {
+  topActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: Spacing.sm,
   },
-  categorySlot: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  categoryChip: {
-    minHeight: 36,
+  actionButton: {
+    width: Layout.touchTarget,
+    height: Layout.touchTarget,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: Spacing.md,
-    borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.border,
+    borderRadius: Radius.full,
     backgroundColor: Colors.surface,
   },
-  selectedCategoryChip: {
+  disabledButton: {
+    opacity: 0.4,
+  },
+  activeDot: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    width: 6,
+    height: 6,
+    borderRadius: Radius.full,
     backgroundColor: Colors.accent,
-  },
-  categoryText: {
-    color: Colors.secondary,
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  selectedCategoryText: {
-    color: Colors.text,
-  },
-  libraryActions: {
-    minHeight: 42,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: Spacing.xs,
-  },
-  songCount: {
-    color: Colors.secondary,
-    fontSize: 13,
-  },
-  actionButtons: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-  },
-  iconButton: {
-    width: 36,
-    height: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 18,
   },
   searchBox: {
     height: 44,
@@ -479,41 +376,56 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.sm,
     paddingHorizontal: Spacing.md,
-    marginTop: Spacing.xs,
-    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: Radius.md,
     backgroundColor: Colors.surface,
   },
+  searchBoxFocused: {
+    borderColor: Colors.accentBorder,
+  },
   searchInput: {
+    ...Typography.body,
     flex: 1,
-    color: Colors.text,
-    fontSize: 14,
     paddingVertical: 0,
+    color: Colors.text,
   },
   clearButton: {
-    width: 32,
+    width: 28,
     height: 36,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  disabledButton: {
-    opacity: 0.45,
+  sectionRow: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: Spacing.md,
+  },
+  songCount: {
+    ...Typography.caption,
+    color: Colors.muted,
+    fontVariant: ['tabular-nums'],
   },
   list: {
     flex: 1,
     width: '100%',
   },
   listContent: {
-    alignItems: 'center',
+    flexGrow: 1,
     paddingBottom: Spacing.sm,
   },
   songItem: {
     width: '100%',
     maxWidth: AppConfig.maxContentWidth,
+    alignSelf: 'center',
   },
   emptyState: {
     width: '100%',
     maxWidth: AppConfig.maxContentWidth,
-    paddingHorizontal: Spacing.xl,
+    alignSelf: 'center',
+    paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.xxl,
     alignItems: 'center',
   },
@@ -521,87 +433,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   statusText: {
-    color: Colors.secondary,
-    fontSize: 14,
+    ...Typography.body,
     marginTop: Spacing.md,
-  },
-  actionButton: {
-    marginTop: -Spacing.md,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-    borderRadius: 22,
-    backgroundColor: Colors.surfaceRaised,
-  },
-  actionButtonText: {
-    color: Colors.accent,
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  modalBackdrop: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0, 0, 0, 0.62)',
-  },
-  sortSheet: {
-    width: '100%',
-    maxWidth: AppConfig.maxContentWidth,
-    paddingHorizontal: Spacing.xl,
-    paddingTop: Spacing.xl,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    backgroundColor: Colors.surface,
-  },
-  sheetHeading: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: Spacing.md,
-  },
-  sheetTitle: {
-    color: Colors.text,
-    fontSize: 20,
-    fontWeight: '700',
-  },
-  sheetSubtitle: {
     color: Colors.secondary,
-    fontSize: 12,
-    marginTop: Spacing.xs,
   },
-  closeButton: {
-    width: 40,
-    height: 40,
-    alignItems: 'center',
+  primaryButton: {
+    minHeight: Layout.touchTarget,
     justifyContent: 'center',
-    borderRadius: 20,
-    backgroundColor: Colors.surfaceRaised,
+    paddingHorizontal: Spacing.xl,
+    borderRadius: Radius.full,
+    backgroundColor: Colors.accent,
   },
-  sortOption: {
-    minHeight: 50,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: Spacing.md,
-    borderRadius: 12,
-  },
-  selectedOption: {
-    backgroundColor: Colors.surfaceRaised,
-  },
-  sortOptionText: {
-    color: Colors.secondary,
-    fontSize: 14,
-  },
-  selectedOptionText: {
-    color: Colors.text,
+  primaryButtonText: {
+    ...Typography.body,
     fontWeight: '600',
-  },
-  timestampNote: {
-    color: Colors.muted,
-    fontSize: 12,
-    lineHeight: 18,
-    marginTop: Spacing.md,
+    color: Colors.text,
   },
   pressed: {
-    opacity: 0.75,
+    opacity: 0.72,
   },
 });

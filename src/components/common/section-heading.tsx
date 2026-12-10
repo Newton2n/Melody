@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Colors } from '@/constants/colors';
+import { Spacing, Typography } from '@/constants/config';
 
 interface SectionHeadingProps {
   title: string;
@@ -21,15 +22,14 @@ const styles = StyleSheet.create({
     minHeight: 26,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: Spacing.sm,
   },
   title: {
+    ...Typography.heading,
     color: Colors.text,
-    fontSize: 19,
-    fontWeight: '700',
   },
   detail: {
+    ...Typography.caption,
     color: Colors.muted,
-    fontSize: 13,
   },
 });

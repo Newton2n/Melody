@@ -40,9 +40,14 @@ export const AlbumArtwork = memo(function AlbumArtwork({
           recyclingKey={displayedUri}
           source={{ uri: displayedUri }}
           style={StyleSheet.absoluteFill}
+          transition={120}
         />
       ) : (
-        <Music2 color={Colors.accent} size={size * 0.34} strokeWidth={1.5} />
+        <Music2
+          color={Colors.accentDeep}
+          size={Math.max(14, size * 0.36)}
+          strokeWidth={1.5}
+        />
       )}
     </View>
   );
@@ -51,11 +56,14 @@ export const AlbumArtwork = memo(function AlbumArtwork({
 const styles = StyleSheet.create({
   artwork: {
     overflow: 'hidden',
-    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.mediaBorder,
+    borderRadius: 10,
+    backgroundColor: Colors.surfaceRaised,
   },
   placeholder: {
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Colors.surfaceRaised,
+    backgroundColor: Colors.surface,
   },
 });

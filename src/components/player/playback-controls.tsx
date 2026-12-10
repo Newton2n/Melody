@@ -2,7 +2,7 @@ import { Pause, Play, Repeat2, Shuffle, SkipBack, SkipForward } from 'lucide-rea
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Colors } from '@/constants/colors';
-import { Spacing } from '@/constants/config';
+import { Layout, Radius, Spacing } from '@/constants/config';
 import type { RepeatMode } from '@/types/playback';
 
 interface PlaybackControlsProps {
@@ -37,40 +37,72 @@ export function PlaybackControls({
         accessibilityRole="button"
         accessibilityState={{ disabled: shuffleDisabled, selected: isShuffled }}
         disabled={shuffleDisabled}
+        hitSlop={4}
         onPress={onShuffle}
-        style={styles.secondaryControl}>
+        style={({ pressed }) => [
+          styles.secondaryControl,
+          shuffleDisabled && styles.disabledControl,
+          pressed && styles.pressed,
+        ]}>
         <Shuffle
-          color={isShuffled ? Colors.playerAccent : Colors.playerSecondary}
+          color={isShuffled ? Colors.accent : Colors.secondary}
           size={20}
+          strokeWidth={2}
         />
       </Pressable>
       <Pressable
         accessibilityLabel="Previous track"
+        accessibilityRole="button"
         accessibilityState={{ disabled }}
         disabled={disabled}
+        hitSlop={4}
         onPress={onPrevious}
-        style={styles.skipControl}>
-        <SkipBack color={Colors.playerSecondary} size={25} fill={Colors.playerSecondary} />
+        style={({ pressed }) => [
+          styles.skipControl,
+          disabled && styles.disabledControl,
+          pressed && styles.pressed,
+        ]}>
+        <SkipBack color={Colors.text} fill={Colors.text} size={26} />
       </Pressable>
       <Pressable
         accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
+        accessibilityRole="button"
         accessibilityState={{ disabled }}
         disabled={disabled}
         onPress={onPlayPause}
-        style={[styles.playControl, disabled && styles.disabledControl]}>
+        style={({ pressed }) => [
+          styles.playControl,
+          disabled && styles.disabledPlayControl,
+          pressed && styles.pressed,
+        ]}>
         {isPlaying ? (
-          <Pause color={Colors.playerBackground} size={29} fill={Colors.playerBackground} />
+          <Pause
+            color={disabled ? Colors.disabled : Colors.text}
+            fill={disabled ? Colors.disabled : Colors.text}
+            size={26}
+          />
         ) : (
-          <Play color={Colors.playerBackground} size={29} fill={Colors.playerBackground} />
+          <Play
+            color={disabled ? Colors.disabled : Colors.text}
+            fill={disabled ? Colors.disabled : Colors.text}
+            size={26}
+            style={styles.playIcon}
+          />
         )}
       </Pressable>
       <Pressable
         accessibilityLabel="Next track"
+        accessibilityRole="button"
         accessibilityState={{ disabled }}
         disabled={disabled}
+        hitSlop={4}
         onPress={onNext}
-        style={styles.skipControl}>
-        <SkipForward color={Colors.playerSecondary} size={25} fill={Colors.playerSecondary} />
+        style={({ pressed }) => [
+          styles.skipControl,
+          disabled && styles.disabledControl,
+          pressed && styles.pressed,
+        ]}>
+        <SkipForward color={Colors.text} fill={Colors.text} size={26} />
       </Pressable>
       <Pressable
         accessibilityLabel={
@@ -83,11 +115,17 @@ export function PlaybackControls({
         accessibilityRole="button"
         accessibilityState={{ disabled, selected: repeatMode !== 'none' }}
         disabled={disabled}
+        hitSlop={4}
         onPress={onRepeat}
-        style={styles.secondaryControl}>
+        style={({ pressed }) => [
+          styles.secondaryControl,
+          disabled && styles.disabledControl,
+          pressed && styles.pressed,
+        ]}>
         <Repeat2
-          color={repeatMode === 'none' ? Colors.playerSecondary : Colors.playerAccent}
+          color={repeatMode === 'none' ? Colors.secondary : Colors.accent}
           size={20}
+          strokeWidth={2}
         />
       </Pressable>
     </View>
@@ -97,13 +135,15 @@ export function PlaybackControls({
 const styles = StyleSheet.create({
   container: {
     width: '100%',
+    maxWidth: 380,
+    alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: Spacing.sm,
+    paddingHorizontal: Spacing.xs,
   },
   secondaryControl: {
-    width: 42,
+    width: Layout.touchTarget,
     height: 48,
     alignItems: 'center',
     justifyContent: 'center',
@@ -115,14 +155,25 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   playControl: {
-    width: 68,
-    height: 68,
+    width: 64,
+    height: 64,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 34,
-    backgroundColor: Colors.playerAccent,
+    borderRadius: Radius.full,
+    backgroundColor: Colors.accent,
+  },
+  disabledPlayControl: {
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surfaceRaised,
+  },
+  playIcon: {
+    marginLeft: 2,
   },
   disabledControl: {
-    opacity: 0.55,
+    opacity: 0.38,
+  },
+  pressed: {
+    opacity: 0.72,
   },
 });

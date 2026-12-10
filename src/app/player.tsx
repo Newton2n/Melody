@@ -1,8 +1,16 @@
-import { ArrowLeft, Heart, ListMusic, MoreVertical, Repeat2, Shuffle } from 'lucide-react-native';
-import { Link } from 'expo-router';
+import { router } from 'expo-router';
+import {
+  AudioLines,
+  ChevronDown,
+  Disc3,
+  Heart,
+  ListMusic,
+  MoreVertical,
+  Repeat2,
+  Shuffle,
+} from 'lucide-react-native';
 import { useState } from 'react';
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,24 +21,29 @@ import {
   type NativeSyntheticEvent,
   type NativeTouchEvent,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BottomSheet } from '@/components/common/bottom-sheet';
 import { AlbumArtwork } from '@/components/music/album-artwork';
 import { PlaybackControls } from '@/components/player/playback-controls';
 import { Colors } from '@/constants/colors';
-import { AppConfig, Spacing } from '@/constants/config';
+import { Layout, Radius, Spacing, Typography } from '@/constants/config';
 import { usePlayback } from '@/hooks/usePlayback';
 import { formatDuration } from '@/utils/format-duration';
 
 export default function PlayerScreen() {
-  const { width } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
   const [progressWidth, setProgressWidth] = useState(0);
+  const [artworkAreaHeight, setArtworkAreaHeight] = useState(0);
   const [isFavorite, setIsFavorite] = useState(false);
   const [optionsVisible, setOptionsVisible] = useState(false);
   const [queueVisible, setQueueVisible] = useState(false);
   const playback = usePlayback();
-  const artworkSize = Math.max(0, Math.min(width - Spacing.lg * 2, 360));
+  const maxArtworkSize = Math.min(width - Spacing.xl * 2, 340);
+  const artworkSize = Math.max(
+    0,
+    Math.min(maxArtworkSize, artworkAreaHeight > 0 ? artworkAreaHeight : height * 0.3),
+  );
   const duration = playback.duration || playback.currentSong?.duration || 0;
   const progress = duration > 0 ? Math.min(playback.position / duration, 1) : 0;
   const disabled = playback.status !== 'ready' || playback.currentSong === null;
@@ -43,12 +56,23 @@ export default function PlayerScreen() {
         ? 'Playback is available in the Android app.'
         : playback.status === 'error'
           ? 'The audio player could not be started.'
-          : playback.currentSong
-            ? ''
-            : 'Choose a song from your library to begin.');
+          : '');
+
+  const closePlayer = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/');
+    }
+  };
 
   const updateProgressWidth = (event: LayoutChangeEvent) => {
     setProgressWidth(event.nativeEvent.layout.width);
+  };
+
+  const updateArtworkArea = (event: LayoutChangeEvent) => {
+    const nextHeight = Math.floor(event.nativeEvent.layout.height);
+    setArtworkAreaHeight((current) => (Math.abs(current - nextHeight) > 1 ? nextHeight : current));
   };
 
   const seekFromTouch = (event: NativeSyntheticEvent<NativeTouchEvent>) => {
@@ -58,60 +82,83 @@ export default function PlayerScreen() {
     }
   };
 
+  const repeatLabel =
+    playback.repeatMode === 'none' ? 'Off' : playback.repeatMode === 'all' ? 'All' : 'One';
+
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.container}>
         <View style={styles.header}>
-          <Link href="/" asChild>
-            <Pressable
-              accessibilityLabel="Back to library"
-              accessibilityRole="button"
-              style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}>
-              <ArrowLeft color={Colors.playerText} size={22} />
-            </Pressable>
-          </Link>
-          <Text style={styles.headerTitle}>NOW PLAYING</Text>
-          <View style={styles.headerSpacer} />
+          <Pressable
+            accessibilityLabel="Close player"
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={closePlayer}
+            style={({ pressed }) => [styles.headerButton, pressed && styles.pressed]}>
+            <ChevronDown color={Colors.text} size={24} strokeWidth={2} />
+          </Pressable>
+          <View style={styles.headerLabel}>
+            <View style={[styles.statusDot, playback.isPlaying && styles.statusDotActive]} />
+            <Text style={styles.headerTitle}>NOW PLAYING</Text>
+          </View>
+          <Pressable
+            accessibilityLabel="More playback options"
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={() => setOptionsVisible(true)}
+            style={({ pressed }) => [styles.headerButton, pressed && styles.pressed]}>
+            <MoreVertical color={Colors.secondary} size={22} strokeWidth={2} />
+          </Pressable>
         </View>
 
         <View style={styles.playerContent}>
-          <AlbumArtwork
-            accessibilityLabel={playback.currentSong?.title ?? 'Album artwork placeholder'}
-            size={artworkSize}
-            uri={playback.currentSong?.artworkUri}
-            style={styles.artwork}
-          />
+          <View onLayout={updateArtworkArea} style={styles.artworkArea}>
+            <AlbumArtwork
+              accessibilityLabel={playback.currentSong?.title ?? 'Album artwork placeholder'}
+              size={artworkSize}
+              style={styles.artwork}
+              uri={playback.currentSong?.artworkUri}
+            />
+          </View>
 
           <View style={styles.trackDetails}>
-            <View style={styles.trackHeading}>
-              <Text numberOfLines={2} style={styles.trackTitle}>
-                {playback.currentSong?.title ?? 'Nothing playing'}
-              </Text>
-              <View style={styles.trackActions}>
-                <Pressable
-                  accessibilityLabel={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: isFavorite }}
-                  onPress={() => setIsFavorite((favorite) => !favorite)}
-                  style={({ pressed }) => [styles.trackAction, pressed && styles.pressed]}>
-                  <Heart
-                    color={isFavorite ? Colors.playerAccent : Colors.playerSecondary}
-                    fill={isFavorite ? Colors.playerAccent : 'transparent'}
-                    size={24}
-                  />
-                </Pressable>
-                <Pressable
-                  accessibilityLabel="More playback options"
-                  accessibilityRole="button"
-                  onPress={() => setOptionsVisible(true)}
-                  style={({ pressed }) => [styles.trackAction, pressed && styles.pressed]}>
-                  <MoreVertical color={Colors.playerSecondary} size={24} />
-                </Pressable>
+            <View style={styles.titleRow}>
+              <View style={styles.titleBlock}>
+                <Text numberOfLines={1} style={styles.trackTitle}>
+                  {playback.currentSong?.title ?? 'Nothing playing'}
+                </Text>
+                <Text numberOfLines={1} style={styles.artist}>
+                  {playback.currentSong?.artist ?? 'Choose a song from your library'}
+                </Text>
               </View>
+              <Pressable
+                accessibilityLabel={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+                accessibilityRole="button"
+                accessibilityState={{ disabled, selected: isFavorite }}
+                disabled={disabled}
+                hitSlop={4}
+                onPress={() => setIsFavorite((favorite) => !favorite)}
+                style={({ pressed }) => [
+                  styles.favoriteButton,
+                  disabled && styles.disabledControl,
+                  pressed && styles.pressed,
+                ]}>
+                <Heart
+                  color={isFavorite ? Colors.accent : Colors.secondary}
+                  fill={isFavorite ? Colors.accent : 'transparent'}
+                  size={22}
+                  strokeWidth={2}
+                />
+              </Pressable>
             </View>
-            <Text numberOfLines={1} style={styles.artist}>
-              {playback.currentSong?.artist ?? 'Choose a song from your library'}
-            </Text>
+            {playback.currentSong?.album ? (
+              <View style={styles.albumRow}>
+                <Disc3 color={Colors.muted} size={12} strokeWidth={2} />
+                <Text numberOfLines={1} style={styles.album}>
+                  {playback.currentSong.album}
+                </Text>
+              </View>
+            ) : null}
           </View>
 
           <View style={styles.progressSection}>
@@ -120,8 +167,8 @@ export default function PlayerScreen() {
               accessibilityRole="adjustable"
               accessibilityValue={{
                 min: 0,
-                max: duration,
-                now: Math.min(playback.position, duration),
+                max: Math.round(duration),
+                now: Math.round(Math.min(playback.position, duration)),
               }}
               disabled={disabled || duration <= 0}
               onLayout={updateProgressWidth}
@@ -129,13 +176,17 @@ export default function PlayerScreen() {
               style={styles.progressTouchArea}>
               <View style={styles.progressTrack}>
                 <View style={[styles.progressFill, { width: `${progress * 100}%` }]} />
+                {progress > 0 ? (
+                  <View
+                    pointerEvents="none"
+                    style={[styles.progressThumb, { left: `${progress * 100}%` }]}
+                  />
+                ) : null}
               </View>
             </Pressable>
             <View style={styles.timeLabels}>
               <Text style={styles.time}>{formatDuration(playback.position)}</Text>
-              <Text style={styles.time}>
-                {formatDuration(duration > 0 ? duration : null)}
-              </Text>
+              <Text style={styles.time}>{formatDuration(duration > 0 ? duration : null)}</Text>
             </View>
           </View>
 
@@ -153,7 +204,7 @@ export default function PlayerScreen() {
           />
 
           <View style={styles.footer}>
-            <Text style={styles.queueSummary}>
+            <Text numberOfLines={1} style={styles.queueSummary}>
               {playback.queueIndex === null
                 ? 'Your music, on this device'
                 : `Track ${playback.queueIndex + 1} of ${playback.queue.length}`}
@@ -168,7 +219,7 @@ export default function PlayerScreen() {
                 playback.queue.length === 0 && styles.disabledControl,
                 pressed && styles.pressed,
               ]}>
-              <ListMusic color={Colors.playerSecondary} size={23} />
+              <ListMusic color={Colors.text} size={20} strokeWidth={2} />
             </Pressable>
           </View>
 
@@ -176,107 +227,118 @@ export default function PlayerScreen() {
         </View>
       </View>
 
-      <Modal
-        animationType="slide"
-        onRequestClose={() => setOptionsVisible(false)}
-        transparent
+      <BottomSheet
+        closeLabel="Close playback options"
+        onClose={() => setOptionsVisible(false)}
+        subtitle="Shuffle and repeat the current queue"
+        title="Playback options"
         visible={optionsVisible}>
-        <Pressable
-          accessibilityLabel="Close playback options"
-          onPress={() => setOptionsVisible(false)}
-          style={styles.modalBackdrop}>
+        <View style={styles.optionList}>
           <Pressable
-            onPress={(event) => event.stopPropagation()}
-            style={[styles.modalSheet, { paddingBottom: Math.max(insets.bottom, Spacing.xl) }]}>
-            <Text style={styles.modalTitle}>Playback options</Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{
-                disabled: disabled || playback.queue.length < 2,
-                selected: playback.isShuffled,
-              }}
-              disabled={disabled || playback.queue.length < 2}
-              onPress={() => {
-                void playback.toggleShuffle();
-                setOptionsVisible(false);
-              }}
-              style={({ pressed }) => [styles.optionRow, pressed && styles.pressed]}>
-              <Shuffle color={Colors.playerAccent} size={20} />
-              <Text style={styles.optionText}>
-                {playback.isShuffled ? 'Turn shuffle off' : 'Turn shuffle on'}
-              </Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ disabled, selected: playback.repeatMode !== 'none' }}
-              disabled={disabled}
-              onPress={() => {
-                void playback.toggleRepeatMode();
-                setOptionsVisible(false);
-              }}
-              style={({ pressed }) => [styles.optionRow, pressed && styles.pressed]}>
-              <Repeat2 color={Colors.playerAccent} size={20} />
-              <Text style={styles.optionText}>
-                {playback.repeatMode === 'none'
-                  ? 'Repeat off'
-                  : playback.repeatMode === 'all'
-                    ? 'Repeat all tracks'
-                    : 'Repeat current track'}
-              </Text>
-            </Pressable>
+            accessibilityRole="button"
+            accessibilityState={{
+              disabled: disabled || playback.queue.length < 2,
+              selected: playback.isShuffled,
+            }}
+            disabled={disabled || playback.queue.length < 2}
+            onPress={() => {
+              void playback.toggleShuffle();
+              setOptionsVisible(false);
+            }}
+            style={({ pressed }) => [
+              styles.optionRow,
+              (disabled || playback.queue.length < 2) && styles.disabledControl,
+              pressed && styles.pressed,
+            ]}>
+            <Shuffle
+              color={playback.isShuffled ? Colors.accent : Colors.secondary}
+              size={20}
+              strokeWidth={2}
+            />
+            <Text style={styles.optionText}>Shuffle</Text>
+            <Text style={[styles.optionState, playback.isShuffled && styles.optionStateActive]}>
+              {playback.isShuffled ? 'On' : 'Off'}
+            </Text>
           </Pressable>
-        </Pressable>
-      </Modal>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled, selected: playback.repeatMode !== 'none' }}
+            disabled={disabled}
+            onPress={() => {
+              void playback.toggleRepeatMode();
+              setOptionsVisible(false);
+            }}
+            style={({ pressed }) => [
+              styles.optionRow,
+              disabled && styles.disabledControl,
+              pressed && styles.pressed,
+            ]}>
+            <Repeat2
+              color={playback.repeatMode === 'none' ? Colors.secondary : Colors.accent}
+              size={20}
+              strokeWidth={2}
+            />
+            <Text style={styles.optionText}>Repeat</Text>
+            <Text
+              style={[
+                styles.optionState,
+                playback.repeatMode !== 'none' && styles.optionStateActive,
+              ]}>
+              {repeatLabel}
+            </Text>
+          </Pressable>
+        </View>
+      </BottomSheet>
 
-      <Modal
-        animationType="slide"
-        onRequestClose={() => setQueueVisible(false)}
-        transparent
+      <BottomSheet
+        closeLabel="Close playback queue"
+        maxHeight="72%"
+        onClose={() => setQueueVisible(false)}
+        subtitle={`${playback.queue.length} ${playback.queue.length === 1 ? 'track' : 'tracks'}`}
+        title="Up next"
         visible={queueVisible}>
-        <Pressable
-          accessibilityLabel="Close playback queue"
-          onPress={() => setQueueVisible(false)}
-          style={styles.modalBackdrop}>
-          <Pressable
-            onPress={(event) => event.stopPropagation()}
-            style={[styles.modalSheet, styles.queueSheet, { paddingBottom: Math.max(insets.bottom, Spacing.xl) }]}>
-            <Text style={styles.modalTitle}>Up next</Text>
-            <ScrollView showsVerticalScrollIndicator={false}>
-              {playback.queue.map((song, index) => (
-                <Pressable
-                  accessibilityRole="button"
-                  key={song.id}
-                  onPress={() => {
-                    void playback.playQueue(playback.queue, index);
-                    setQueueVisible(false);
-                  }}
-                  style={({ pressed }) => [
-                    styles.queueItem,
-                    playback.queueIndex === index && styles.currentQueueItem,
-                    pressed && styles.pressed,
-                  ]}>
-                  <View style={styles.queueItemDetails}>
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.optionText,
-                        playback.queueIndex === index && styles.currentQueueText,
-                      ]}>
-                      {song.title}
-                    </Text>
-                    <Text numberOfLines={1} style={styles.queueArtist}>
-                      {song.artist ?? 'Unknown artist'}
-                    </Text>
-                  </View>
-                  {playback.queueIndex === index && playback.isPlaying ? (
-                    <Text style={styles.nowPlaying}>PLAYING</Text>
-                  ) : null}
-                </Pressable>
-              ))}
-            </ScrollView>
-          </Pressable>
-        </Pressable>
-      </Modal>
+        <ScrollView
+          contentContainerStyle={styles.queueContent}
+          showsVerticalScrollIndicator={false}
+          style={styles.queueScroll}>
+          {playback.queue.map((song, index) => {
+            const current = playback.queueIndex === index;
+            return (
+              <Pressable
+                accessibilityRole="button"
+                key={`${song.id}-${index}`}
+                onPress={() => {
+                  void playback.playQueue(playback.queue, index);
+                  setQueueVisible(false);
+                }}
+                style={({ pressed }) => [
+                  styles.queueItem,
+                  current && styles.currentQueueItem,
+                  pressed && styles.pressed,
+                ]}>
+                <AlbumArtwork
+                  accessibilityLabel={`${song.title} artwork`}
+                  size={40}
+                  uri={song.artworkUri}
+                />
+                <View style={styles.queueItemDetails}>
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.queueTitle, current && styles.currentQueueText]}>
+                    {song.title}
+                  </Text>
+                  <Text numberOfLines={1} style={styles.queueArtist}>
+                    {song.artist ?? 'Unknown artist'}
+                  </Text>
+                </View>
+                {current && playback.isPlaying ? (
+                  <AudioLines color={Colors.accent} size={16} strokeWidth={2} />
+                ) : null}
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </BottomSheet>
     </SafeAreaView>
   );
 }
@@ -284,85 +346,103 @@ export default function PlayerScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: Colors.playerBackground,
+    backgroundColor: Colors.background,
   },
   container: {
     flex: 1,
     alignItems: 'center',
-    paddingHorizontal: Spacing.lg,
+    paddingHorizontal: Spacing.xl,
   },
   header: {
     width: '100%',
-    maxWidth: AppConfig.maxContentWidth,
+    maxWidth: 440,
     height: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  backButton: {
-    width: 44,
-    height: 44,
+  headerButton: {
+    width: Layout.touchTarget,
+    height: Layout.touchTarget,
+    alignItems: 'center',
     justifyContent: 'center',
   },
-  headerTitle: {
-    color: Colors.playerSecondary,
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 1.6,
+  headerLabel: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
   },
-  headerSpacer: {
-    width: 44,
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: Radius.full,
+    backgroundColor: Colors.disabled,
+  },
+  statusDotActive: {
+    backgroundColor: Colors.accent,
+  },
+  headerTitle: {
+    ...Typography.micro,
+    color: Colors.muted,
   },
   playerContent: {
     width: '100%',
     maxWidth: 440,
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: Spacing.md,
-    paddingBottom: Spacing.sm,
+    gap: Spacing.md,
+    paddingTop: Spacing.sm,
+    paddingBottom: Spacing.xs,
   },
-  artwork: {
-    marginBottom: Spacing.md,
-    borderRadius: 26,
-  },
-  trackDetails: {
-    width: '100%',
-    marginBottom: Spacing.md,
-  },
-  trackHeading: {
-    minHeight: 40,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.sm,
-  },
-  trackTitle: {
+  artworkArea: {
     flex: 1,
-    color: Colors.playerAccent,
-    fontSize: 27,
-    fontWeight: '800',
-    letterSpacing: -0.5,
-  },
-  trackActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  trackAction: {
-    width: 38,
-    height: 42,
+    minHeight: 0,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  artwork: {
+    borderRadius: Radius.lg,
+    backgroundColor: Colors.surface,
+  },
+  trackDetails: {
+    width: '100%',
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  titleBlock: {
+    flex: 1,
+    minWidth: 0,
+    gap: 3,
+  },
+  trackTitle: {
+    ...Typography.display,
+    color: Colors.text,
+  },
   artist: {
-    color: Colors.playerSecondary,
-    fontSize: 15,
+    ...Typography.body,
+    color: Colors.secondary,
+  },
+  albumRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     marginTop: Spacing.xs,
+  },
+  album: {
+    ...Typography.caption,
+    flex: 1,
+    color: Colors.muted,
+  },
+  favoriteButton: {
+    width: Layout.touchTarget,
+    height: Layout.touchTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   progressSection: {
     width: '100%',
-    marginTop: 'auto',
-    marginBottom: Spacing.lg,
   },
   progressTouchArea: {
     height: 24,
@@ -370,116 +450,123 @@ const styles = StyleSheet.create({
   },
   progressTrack: {
     height: 4,
-    overflow: 'hidden',
-    borderRadius: 2,
-    backgroundColor: Colors.playerSurface,
+    borderRadius: Radius.full,
+    backgroundColor: Colors.border,
   },
   progressFill: {
     height: '100%',
-    backgroundColor: Colors.playerAccent,
+    borderRadius: Radius.full,
+    backgroundColor: Colors.accent,
+  },
+  progressThumb: {
+    position: 'absolute',
+    top: -3,
+    width: 10,
+    height: 10,
+    marginLeft: -5,
+    borderRadius: Radius.full,
+    backgroundColor: Colors.accent,
   },
   timeLabels: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginTop: Spacing.xs,
+    marginTop: 2,
   },
   time: {
-    color: Colors.playerSecondary,
-    fontSize: 12,
+    ...Typography.caption,
+    color: Colors.muted,
     fontVariant: ['tabular-nums'],
   },
   footer: {
     width: '100%',
-    minHeight: 48,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
   queueSummary: {
-    color: Colors.playerSecondary,
-    fontSize: 12,
+    ...Typography.caption,
+    flex: 1,
+    color: Colors.muted,
   },
   queueButton: {
-    width: 44,
-    height: 44,
+    width: Layout.touchTarget,
+    height: Layout.touchTarget,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.border,
+    borderRadius: Radius.full,
+    backgroundColor: Colors.surface,
   },
   status: {
-    color: Colors.playerSecondary,
-    fontSize: 12,
-    lineHeight: 17,
-    marginTop: Spacing.xs,
+    ...Typography.caption,
+    minHeight: 16,
+    color: Colors.muted,
     textAlign: 'center',
   },
-  modalBackdrop: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0, 0, 0, 0.62)',
-  },
-  modalSheet: {
-    width: '100%',
-    maxWidth: AppConfig.maxContentWidth,
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.lg,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    backgroundColor: Colors.playerSurface,
-  },
-  queueSheet: {
-    maxHeight: '72%',
-  },
-  modalTitle: {
-    color: Colors.playerText,
-    fontSize: 20,
-    fontWeight: '700',
-    marginBottom: Spacing.md,
+  optionList: {
+    gap: Spacing.xs,
   },
   optionRow: {
     minHeight: 52,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.md,
-    borderRadius: 12,
+    paddingHorizontal: Spacing.md,
+    borderRadius: Radius.md,
   },
   optionText: {
+    ...Typography.body,
     flex: 1,
-    color: Colors.playerText,
-    fontSize: 15,
-    fontWeight: '600',
+    color: Colors.text,
+  },
+  optionState: {
+    ...Typography.label,
+    color: Colors.muted,
+  },
+  optionStateActive: {
+    color: Colors.text,
+  },
+  queueContent: {
+    paddingBottom: Spacing.xs,
+  },
+  queueScroll: {
+    flexShrink: 1,
   },
   queueItem: {
-    minHeight: 60,
+    minHeight: 56,
     flexDirection: 'row',
     alignItems: 'center',
+    gap: Spacing.md,
     paddingHorizontal: Spacing.sm,
-    borderRadius: 12,
+    marginBottom: 2,
+    borderRadius: Radius.sm,
   },
   currentQueueItem: {
-    backgroundColor: Colors.playerBackground,
+    backgroundColor: Colors.accentSoft,
   },
   queueItemDetails: {
     flex: 1,
-    gap: Spacing.xs,
+    minWidth: 0,
+    gap: 2,
+  },
+  queueTitle: {
+    ...Typography.label,
+    color: Colors.text,
   },
   queueArtist: {
-    color: Colors.playerSecondary,
-    fontSize: 12,
+    ...Typography.caption,
+    color: Colors.secondary,
   },
   currentQueueText: {
-    color: Colors.playerAccent,
-  },
-  nowPlaying: {
-    color: Colors.playerAccent,
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 1,
+    color: Colors.text,
+    fontWeight: '600',
   },
   disabledControl: {
-    opacity: 0.45,
+    opacity: 0.38,
   },
   pressed: {
-    opacity: 0.75,
+    opacity: 0.72,
   },
 });

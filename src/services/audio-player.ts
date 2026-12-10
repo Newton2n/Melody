@@ -74,7 +74,7 @@ function getErrorMessage(status: AudioPlaylistStatus): string | null {
   return typeof message === 'string' && message.length > 0 ? message : null;
 }
 
-function attachPlaylistListeners(player: AudioPlaylist): void {
+function attachPlaylistListeners(player: AudioPlaylist, songs: Song[]): void {
   player.addListener('playlistStatusUpdate', (status) => {
     const error = getErrorMessage(status);
     if (error) {
@@ -83,7 +83,7 @@ function attachPlaylistListeners(player: AudioPlaylist): void {
     playbackListeners.forEach((listener) => listener.onChange());
   });
   player.addListener('trackChanged', ({ currentIndex }) => {
-    const song = queue[currentIndex];
+    const song = songs[currentIndex];
     if (song) {
       player.updateLockScreenMetadata(getLockScreenMetadata(song));
     }
@@ -98,45 +98,28 @@ function createPlaylist(songs: Song[]): AudioPlaylist {
     loop: repeatMode,
   });
 
-  playlist = player;
-  queue = songs;
-  attachPlaylistListeners(player);
+  attachPlaylistListeners(player, songs);
 
   return player;
 }
 
-function updatePlaylistQueue(player: AudioPlaylist, songs: Song[]): void {
-  const previousCount = player.trackCount;
-  if (previousCount !== queue.length) {
+function replacePlaylistQueue(player: AudioPlaylist, songs: Song[]): AudioPlaylist {
+  if (player.trackCount !== queue.length) {
     throw new Error('The playback queue is out of sync with the native player.');
   }
 
-  const wasPlaying = player.playing;
-  player.pause();
-  let addedCount = 0;
-  try {
-    for (const song of songs) {
-      player.add({ uri: song.uri, name: song.title });
-      if (player.trackCount !== previousCount + addedCount + 1) {
-        throw new Error(`Could not add "${song.title}" to the playback queue.`);
-      }
-      addedCount += 1;
-    }
-
-    for (let index = 0; index < previousCount; index += 1) {
-      player.remove(0);
-    }
-    queue = songs;
-  } catch (error) {
-    while (player.trackCount > previousCount) {
-      player.remove(player.trackCount - 1);
-    }
-    if (wasPlaying) {
-      activateLockScreen(player);
-      player.play();
-    }
-    throw error;
+  const nextPlaylist = createPlaylist(songs);
+  if (nextPlaylist.trackCount !== songs.length) {
+    nextPlaylist.destroy();
+    throw new Error('Could not rebuild the playback queue with all requested songs.');
   }
+
+  player.pause();
+  player.clearLockScreenControls();
+  playlist = nextPlaylist;
+  queue = songs;
+  player.destroy();
+  return nextPlaylist;
 }
 
 export async function getPlaybackSnapshot(): Promise<PlaybackSnapshot> {
@@ -207,22 +190,19 @@ export async function playQueue(songs: Song[], selectedIndex: number): Promise<v
   }
 
   const currentPlaylist = playlist;
-  const player = currentPlaylist ?? createPlaylist(uniqueSongs);
-  if (currentPlaylist) {
-    const unchangedQueue =
-      queue.length === uniqueSongs.length &&
-      queue.every(
-        (song, index) => song.id === uniqueSongs[index].id && song.uri === uniqueSongs[index].uri,
-      );
-    if (unchangedQueue) {
-      queue = uniqueSongs;
-    } else {
-      updatePlaylistQueue(player, uniqueSongs);
-    }
-  } else {
-    queue = uniqueSongs;
-  }
-
+  const unchangedQueue =
+    currentPlaylist !== null &&
+    queue.length === uniqueSongs.length &&
+    queue.every(
+      (song, index) => song.id === uniqueSongs[index].id && song.uri === uniqueSongs[index].uri,
+    );
+  const player =
+    currentPlaylist === null
+      ? createPlaylist(uniqueSongs)
+      : unchangedQueue
+        ? currentPlaylist
+        : replacePlaylistQueue(currentPlaylist, uniqueSongs);
+  playlist = player;
   queue = uniqueSongs;
   unshuffledQueue = uniqueSongs;
   isShuffled = false;
@@ -333,13 +313,13 @@ export async function toggleShuffle(): Promise<void> {
   if (!isShuffled) {
     unshuffledQueue = queue;
   }
-  updatePlaylistQueue(player, nextQueue);
+  const nextPlaylist = replacePlaylistQueue(player, nextQueue);
   isShuffled = !isShuffled;
-  player.skipTo(nextIndex);
-  await player.seekTo(currentTime);
-  activateLockScreen(player);
+  nextPlaylist.skipTo(nextIndex);
+  await nextPlaylist.seekTo(currentTime);
+  activateLockScreen(nextPlaylist);
   if (wasPlaying) {
-    player.play();
+    nextPlaylist.play();
   }
 }
 

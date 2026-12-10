@@ -2,7 +2,7 @@ import { Image } from 'expo-image';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Colors } from '@/constants/colors';
-import { Spacing } from '@/constants/config';
+import { Radius, Spacing, Typography } from '@/constants/config';
 
 interface EmptyLibraryStateProps {
   title: string;
@@ -12,11 +12,13 @@ interface EmptyLibraryStateProps {
 export function EmptyLibraryState({ title, message }: EmptyLibraryStateProps) {
   return (
     <View style={styles.container}>
-      <Image
-        contentFit="contain"
-        source={require('@/assets/images/melody-icon.png')}
-        style={styles.logo}
-      />
+      <View style={styles.logoFrame}>
+        <Image
+          contentFit="contain"
+          source={require('@/assets/images/melody-icon.png')}
+          style={styles.logo}
+        />
+      </View>
       <Text style={styles.title}>{title}</Text>
       <Text style={styles.message}>{message}</Text>
     </View>
@@ -29,24 +31,34 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.xl,
     paddingVertical: Spacing.xxxl,
   },
-  logo: {
-    width: 64,
-    height: 64,
+  logoFrame: {
+    width: 76,
+    height: 76,
+    alignItems: 'center',
+    justifyContent: 'center',
     marginBottom: Spacing.lg,
-    borderRadius: 14,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    borderColor: Colors.accentDeep,
+    backgroundColor: Colors.surface,
+  },
+  logo: {
+    width: 60,
+    height: 60,
+    borderRadius: Radius.md,
   },
   title: {
-    color: Colors.text,
+    ...Typography.title,
     fontSize: 18,
-    fontWeight: '600',
+    color: Colors.text,
     textAlign: 'center',
   },
   message: {
-    maxWidth: 260,
-    color: Colors.secondary,
-    fontSize: 14,
-    lineHeight: 21,
+    ...Typography.body,
+    maxWidth: 280,
     marginTop: Spacing.sm,
+    color: Colors.secondary,
+    lineHeight: 21,
     textAlign: 'center',
   },
 });

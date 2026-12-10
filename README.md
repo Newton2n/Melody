@@ -90,13 +90,13 @@ The profiles are defined in `eas.json`: development and preview output APKs; pro
 
 ## Current implementation status
 
-- Expo Router stack navigation with a home route and player route.
-- Dark-themed, responsive library and player UI foundations.
-- Reusable artwork, song-row, empty-state, and playback-control components.
+- Expo Router stack navigation with a home route and player route, plus a persistent Library / Now Playing bottom navigation.
+- Black and deep-red design system with shared color, spacing, typography, and radius tokens across library, player, sheets, and navigation.
+- Reusable artwork, song-row, empty-state, bottom-sheet, and playback-control components.
 - Typed song metadata and duration formatting.
 - Android audio permission flow, MediaStore-backed audio discovery, and manual refresh.
 - Android MediaStore `TITLE`, `ARTIST`, `ALBUM`, `DATE_ADDED`, and actual album thumbnails copied into app cache for screen and native media-session access.
-- Fixed Songs header, searchable/sortable FlatList, shuffle-all playback queue, and persistent mini-player.
+- Fixed Songs header, searchable/sortable FlatList, shuffle-all playback queue, and an elevated persistent mini-player with progress and next-track controls.
 - Expo Audio playback queue, play/pause, previous/next, seek, progress, queue shuffle/repeat, and Android media controls.
 - Android notification permission is requested when a queue is first started; denial leaves playback usable and is surfaced on the Player screen.
 - Media library results are cached in memory until explicit refresh; sort/search and route changes do not rescan MediaStore.
