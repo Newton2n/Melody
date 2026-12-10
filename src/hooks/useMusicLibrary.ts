@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 
 import {
+  AudioLibraryPermissionError,
   getAudioLibraryPermission,
   getMusicLibrary,
   requestAudioLibraryPermission,
@@ -55,6 +56,15 @@ export function useMusicLibrary() {
         canAskAgain: permission.canAskAgain,
       });
     } catch (error) {
+      if (error instanceof AudioLibraryPermissionError) {
+        setLibrary((current) => ({
+          ...current,
+          status: 'denied',
+          canAskAgain: error.canAskAgain,
+        }));
+        return;
+      }
+
       setLibrary((current) => ({
         ...current,
         status: 'error',

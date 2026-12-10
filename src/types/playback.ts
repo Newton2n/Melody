@@ -1,12 +1,12 @@
-import type { State } from 'react-native-track-player';
-
 import type { Song } from '@/types/music';
+
+export type PlaybackState = 'playing' | 'paused' | 'buffering';
 
 export interface PlaybackSnapshot {
   queue: Song[];
   queueIndex: number | null;
   currentSong: Song | null;
-  playbackState: State | null;
+  playbackState: PlaybackState | null;
   position: number;
   duration: number;
   buffered: number;

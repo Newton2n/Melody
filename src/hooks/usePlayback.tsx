@@ -74,6 +74,7 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
     }
 
     let active = true;
+    let unsubscribe = () => {};
     const syncIfActive = () => {
       void synchronize().catch((syncError: unknown) => {
         if (active) {
@@ -81,24 +82,18 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
         }
       });
     };
-    const unsubscribe = subscribeToPlayback(
-      syncIfActive,
-      (progress) => {
-        setSnapshot((current) => ({
-          ...current,
-          position: progress.position,
-          duration: progress.duration || current.duration,
-          buffered: progress.buffered,
-        }));
-      },
-      (event) => {
-        setError(event.message || 'This audio file could not be played.');
-        syncIfActive();
-      },
-    );
 
     void initializePlayer()
-      .then(() => synchronize())
+      .then(() => {
+        if (!active) {
+          return;
+        }
+        unsubscribe = subscribeToPlayback(syncIfActive, (message) => {
+          setError(message);
+          syncIfActive();
+        });
+        return synchronize();
+      })
       .then(() => {
         if (active) {
           setError(null);

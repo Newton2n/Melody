@@ -11,7 +11,7 @@ Melody is a lightweight, Android-first music player for audio stored on the user
 - React Native `StyleSheet` for styling
 - Lucide React Native for icons
 - Expo Media Library for Android audio discovery
-- React Native Track Player 4.1.2 for native playback and background media controls
+- Expo Audio for native playback, queue management, and background media controls
 
 ## Architecture rules
 
@@ -20,7 +20,7 @@ Melody is a lightweight, Android-first music player for audio stored on the user
 - Keep playback state separate from navigation state.
 - Reuse focused components; avoid global state until a concrete need exists.
 - Do not add a backend, database, authentication, ads, or unrelated features.
-- Keep the native player initialized once for the lifetime of the app; do not reset it on route changes.
+- Keep one active native audio playlist independent of route mounts; rebuild it only when the track queue changes.
 - Keep the native player authoritative and mirror its events in the root playback provider.
 - Treat Android media permissions and native build requirements explicitly.
 
@@ -37,7 +37,7 @@ src/
     player/            # Playback presentation controls
   constants/           # Theme colors and app-wide layout values
   hooks/               # Music-library and playback state hooks
-  services/            # Music discovery, native player, and playback-service code
+  services/            # Music discovery and native audio-player code
   types/               # Shared domain types
   utils/               # Small, reusable pure helpers
 assets/
@@ -62,7 +62,8 @@ Avoid duplicate component directories and empty placeholder files.
 - Prefer Expo-compatible packages and install Expo modules with `npx expo install`.
 - Check the installed Expo SDK compatibility before adding native modules.
 - Keep dependencies minimal; do not add Redux, React Query, Axios, Firebase, Supabase, or backend libraries.
-- Native audio playback is not supported in Expo Go; use an Android development or production build.
+- Background playback requires an Android development or production build with the Expo Audio config plugin.
+- Set Expo Audio's `recordAudioAndroid` option to `false`; local music playback must not request microphone permission.
 - Use only audio library access. Android 13+ requests `READ_MEDIA_AUDIO`; legacy Android versions use the platform's audio-library permission.
 - Do not add Zustand unless playback/library state demonstrates a real need.
 

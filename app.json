@@ -46,6 +46,14 @@
           "savePhotosPermission": false
         }
       ],
+      [
+        "expo-audio",
+        {
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": true,
+          "enableBackgroundRecording": false
+        }
+      ],
       "./plugins/withLegacyAudioPermissionLimit",
       [
         "expo-splash-screen",
@@ -54,7 +62,8 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
-      ]
+      ],
+      "expo-audio"
     ],
     "experiments": {
       "typedRoutes": true,

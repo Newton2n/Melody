@@ -11,6 +11,13 @@ import type { Song } from '@/types/music';
 
 const pageSize = 100;
 
+export class AudioLibraryPermissionError extends Error {
+  constructor(readonly canAskAgain: boolean) {
+    super('Audio library permission has not been granted.');
+    this.name = 'AudioLibraryPermissionError';
+  }
+}
+
 export async function getAudioLibraryPermission(): Promise<PermissionResponse> {
   return getPermissionsAsync(false, ['audio']);
 }
@@ -22,10 +29,11 @@ export async function requestAudioLibraryPermission(): Promise<PermissionRespons
 export async function getMusicLibrary(): Promise<Song[]> {
   const permission = await getAudioLibraryPermission();
   if (!permission.granted) {
-    throw new Error('Audio library permission has not been granted.');
+    throw new AudioLibraryPermissionError(permission.canAskAgain);
   }
 
   const songsById = new Map<string, Song>();
+  const seenUris = new Set<string>();
   let offset = 0;
   let skippedAssets = 0;
 
@@ -66,8 +74,9 @@ export async function getMusicLibrary(): Promise<Song[]> {
     );
 
     for (const song of normalized) {
-      if (song && !songsById.has(song.id)) {
+      if (song && !songsById.has(song.id) && !seenUris.has(song.uri)) {
         songsById.set(song.id, song);
+        seenUris.add(song.uri);
       }
     }
 
