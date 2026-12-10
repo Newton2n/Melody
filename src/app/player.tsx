@@ -3,13 +3,13 @@ import {
   AudioLines,
   ChevronDown,
   Disc3,
-  Heart,
   ListMusic,
   MoreVertical,
+  Repeat1,
   Repeat2,
   Shuffle,
 } from 'lucide-react-native';
-import { memo, useCallback, useState } from 'react';
+import { memo, useCallback, useRef, useState } from 'react';
 import {
   FlatList,
   Pressable,
@@ -19,6 +19,7 @@ import {
   useWindowDimensions,
   type LayoutChangeEvent,
   type ListRenderItemInfo,
+  type AccessibilityActionEvent,
   type NativeSyntheticEvent,
   type NativeTouchEvent,
 } from 'react-native';
@@ -62,9 +63,23 @@ const PlayerProgress = memo(function PlayerProgress({ disabled }: PlayerProgress
     }
   };
 
+  const seekFromAccessibility = (event: AccessibilityActionEvent) => {
+    if (seekDisabled) {
+      return;
+    }
+    const step = Math.max(10, totalDuration / 20);
+    const direction = event.nativeEvent.actionName === 'increment' ? 1 : -1;
+    const nextPosition = Math.max(0, Math.min(position + direction * step, totalDuration));
+    void seekTo(nextPosition);
+  };
+
   return (
     <View style={styles.progressSection}>
       <Pressable
+        accessibilityActions={[
+          { name: 'increment', label: 'Forward' },
+          { name: 'decrement', label: 'Back' },
+        ]}
         accessibilityLabel="Seek through current song"
         accessibilityRole="adjustable"
         accessibilityValue={{
@@ -73,6 +88,7 @@ const PlayerProgress = memo(function PlayerProgress({ disabled }: PlayerProgress
           now: Math.round(Math.min(position, totalDuration)),
         }}
         disabled={seekDisabled}
+        onAccessibilityAction={seekFromAccessibility}
         onLayout={updateProgressWidth}
         onPress={seekFromTouch}
         style={styles.progressTouchArea}>
@@ -99,6 +115,16 @@ interface QueueListProps {
   onSelect: (index: number) => void;
   queue: Song[];
   queueIndex: number | null;
+}
+
+const QUEUE_ROW_STRIDE = 58;
+
+function getQueueItemLayout(_: ArrayLike<Song> | null | undefined, index: number) {
+  return {
+    length: QUEUE_ROW_STRIDE,
+    offset: QUEUE_ROW_STRIDE * index,
+    index,
+  };
 }
 
 const QueueList = memo(function QueueList({
@@ -149,7 +175,9 @@ const QueueList = memo(function QueueList({
     <FlatList
       contentContainerStyle={styles.queueContent}
       data={queue}
+      getItemLayout={getQueueItemLayout}
       initialNumToRender={12}
+      initialScrollIndex={queueIndex !== null && queueIndex > 0 ? queueIndex : undefined}
       keyExtractor={(song, index) => `${song.id}-${index}`}
       maxToRenderPerBatch={10}
       renderItem={renderQueueItem}
@@ -175,15 +203,18 @@ export default function PlayerScreen() {
     toggleShuffle,
   } = usePlaybackActions();
   const [artworkAreaHeight, setArtworkAreaHeight] = useState(0);
-  const [isFavorite, setIsFavorite] = useState(false);
   const [optionsVisible, setOptionsVisible] = useState(false);
   const [queueVisible, setQueueVisible] = useState(false);
+  const closingRef = useRef(false);
   const maxArtworkSize = Math.min(width - Spacing.xl * 2, 340);
   const artworkSize = Math.max(
     0,
     Math.min(maxArtworkSize, artworkAreaHeight > 0 ? artworkAreaHeight : height * 0.3),
   );
   const disabled = status !== 'ready' || currentSong === null;
+  const atQueueEnd =
+    queueIndex !== null && queue.length > 0 && queueIndex >= queue.length - 1;
+  const nextDisabled = disabled || (atQueueEnd && repeatMode !== 'all');
   const statusMessage =
     error ??
     notificationWarning ??
@@ -196,6 +227,11 @@ export default function PlayerScreen() {
           : '');
 
   const closePlayer = () => {
+    if (closingRef.current) {
+      return;
+    }
+    closingRef.current = true;
+
     if (router.canGoBack()) {
       router.back();
     } else {
@@ -265,28 +301,11 @@ export default function PlayerScreen() {
                   {currentSong?.title ?? 'Nothing playing'}
                 </Text>
                 <Text numberOfLines={1} style={styles.artist}>
-                  {currentSong?.artist ?? 'Choose a song from your library'}
+                  {currentSong
+                    ? (currentSong.artist ?? 'Unknown artist')
+                    : 'Choose a song from your library'}
                 </Text>
               </View>
-              <Pressable
-                accessibilityLabel={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
-                accessibilityRole="button"
-                accessibilityState={{ disabled, selected: isFavorite }}
-                disabled={disabled}
-                hitSlop={4}
-                onPress={() => setIsFavorite((favorite) => !favorite)}
-                style={({ pressed }) => [
-                  styles.favoriteButton,
-                  disabled && styles.disabledControl,
-                  pressed && styles.pressed,
-                ]}>
-                <Heart
-                  color={isFavorite ? Colors.accent : Colors.secondary}
-                  fill={isFavorite ? Colors.accent : 'transparent'}
-                  size={22}
-                  strokeWidth={2}
-                />
-              </Pressable>
             </View>
             {currentSong?.album ? (
               <View style={styles.albumRow}>
@@ -304,6 +323,7 @@ export default function PlayerScreen() {
             disabled={disabled}
             isPlaying={isPlaying}
             isShuffled={isShuffled}
+            nextDisabled={nextDisabled}
             onNext={() => void skipToNext()}
             onPlayPause={() => void togglePlayback()}
             onPrevious={() => void skipToPrevious()}
@@ -383,11 +403,15 @@ export default function PlayerScreen() {
               disabled && styles.disabledControl,
               pressed && styles.pressed,
             ]}>
-            <Repeat2
-              color={repeatMode === 'none' ? Colors.secondary : Colors.accent}
-              size={20}
-              strokeWidth={2}
-            />
+            {repeatMode === 'single' ? (
+              <Repeat1 color={Colors.accent} size={20} strokeWidth={2} />
+            ) : (
+              <Repeat2
+                color={repeatMode === 'none' ? Colors.secondary : Colors.accent}
+                size={20}
+                strokeWidth={2}
+              />
+            )}
             <Text style={styles.optionText}>Repeat</Text>
             <Text style={[styles.optionState, repeatMode !== 'none' && styles.optionStateActive]}>
               {repeatLabel}
@@ -507,12 +531,6 @@ const styles = StyleSheet.create({
     ...Typography.caption,
     flex: 1,
     color: Colors.muted,
-  },
-  favoriteButton: {
-    width: Layout.touchTarget,
-    height: Layout.touchTarget,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   progressSection: {
     width: '100%',

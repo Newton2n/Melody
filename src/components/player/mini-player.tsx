@@ -33,7 +33,7 @@ export const MiniPlayer = memo(function MiniPlayer() {
           <Pressable
             accessibilityLabel={`Open now playing: ${song.title}`}
             accessibilityRole="button"
-            onPress={() => router.push('/player')}
+            onPress={() => router.navigate('/player')}
             style={({ pressed }) => [styles.trackButton, pressed && styles.pressed]}>
             <AlbumArtwork
               accessibilityLabel={`${song.title} artwork`}

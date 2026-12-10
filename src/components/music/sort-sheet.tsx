@@ -22,7 +22,7 @@ const SortIcons = {
 } as const;
 
 interface SortSheetProps {
-  hasDateAdded: boolean;
+  hasMissingDateAdded: boolean;
   onClose: () => void;
   onSelect: (mode: SongSortMode) => void;
   sortMode: SongSortMode;
@@ -30,7 +30,7 @@ interface SortSheetProps {
 }
 
 export function SortSheet({
-  hasDateAdded,
+  hasMissingDateAdded,
   onClose,
   onSelect,
   sortMode,
@@ -74,10 +74,10 @@ export function SortSheet({
           );
         })}
       </View>
-      {!hasDateAdded ? (
+      {hasMissingDateAdded ? (
         <Text style={styles.note}>
-          Android’s media library does not expose its DATE_ADDED timestamp here. Tracks without
-          one stay at the end in their original relative order.
+          Some tracks have no DATE_ADDED timestamp from Android’s media library. They stay at the
+          end in their original relative order.
         </Text>
       ) : null}
     </BottomSheet>

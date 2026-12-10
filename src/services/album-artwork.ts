@@ -20,7 +20,9 @@ export function rememberAlbumArtwork(
   albumId: string | null | undefined,
   artworkUri: string | null | undefined,
 ): void {
-  if (albumId && artworkUri && !artworkByAlbumId.has(albumId)) {
+  if (albumId && artworkUri) {
+    // A real artwork URI always wins over a previous "no artwork" result, so a
+    // later scan that finds a cover can recover without an app restart.
     artworkByAlbumId.set(albumId, artworkUri);
   }
 }

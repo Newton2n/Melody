@@ -58,13 +58,16 @@ class MediaStoreAudioModule : Module() {
       MediaStore.Audio.Media.ALBUM_ID
     )
     val albumIdByAsset = mutableListOf<Long?>()
-    val musicSelection =
-      "${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ? COLLATE NOCASE AND ${MediaStore.Audio.Media.IS_MUSIC} != 0"
+    // IS_MUSIC keeps ringtones, notifications, and voice recordings out of the
+    // library. The format is intentionally not restricted: MediaStore already
+    // knows which audio files the platform can play (MP3, M4A/AAC, FLAC, OGG,
+    // WAV, and others), and the native player supports them all.
+    val musicSelection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
     val cursor = resolver.query(
       collection,
       projection,
       musicSelection,
-      arrayOf("%.mp3"),
+      null,
       "${MediaStore.Audio.Media.DATE_ADDED} DESC, ${MediaStore.Audio.Media._ID} ASC"
     ) ?: throw IllegalStateException("Android MediaStore did not return the audio library.")
 
@@ -81,10 +84,6 @@ class MediaStoreAudioModule : Module() {
 
       while (result.moveToNext()) {
         val filename = result.getString(filenameColumn) ?: continue
-        if (!filename.endsWith(".mp3", ignoreCase = true)) {
-          continue
-        }
-
         val id = result.getLong(idColumn)
         val albumId = if (result.isNull(albumIdColumn)) null else result.getLong(albumIdColumn)
         val dateAddedSeconds = if (result.isNull(addedColumn)) null else result.getLong(addedColumn)

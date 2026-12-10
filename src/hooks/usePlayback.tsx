@@ -8,9 +8,10 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import {
+  checkMediaNotificationPermission,
   getPlaybackSnapshot,
   initializePlayer,
   pause,
@@ -25,12 +26,13 @@ import {
   toggleRepeatMode,
   toggleShuffle,
   togglePlayback,
+  type PlayQueueOptions,
 } from '@/services/audio-player';
 import type { PlaybackSnapshot, PlaybackStatus } from '@/types/playback';
 import type { Song } from '@/types/music';
 
 interface PlaybackActions {
-  playQueue: (songs: Song[], selectedIndex: number) => Promise<void>;
+  playQueue: (songs: Song[], selectedIndex: number, options?: PlayQueueOptions) => Promise<void>;
   play: () => Promise<void>;
   pause: () => Promise<void>;
   togglePlayback: () => Promise<void>;
@@ -151,6 +153,39 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
     };
   }, [synchronize]);
 
+  // The native playlist keeps playing while Android suspends the JS thread, so
+  // notification/lock-screen controls can change the current track without the
+  // app receiving a live event. Resynchronize whenever the app is foregrounded
+  // so the screens never show a stale track or state.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState !== 'active') {
+        return;
+      }
+
+      void synchronize().catch(() => {
+        // A failed resync leaves the last known snapshot in place; the next
+        // player event reports the real error.
+      });
+
+      if (Platform.OS !== 'android') {
+        return;
+      }
+
+      void checkMediaNotificationPermission()
+        .then((granted) => {
+          if (granted) {
+            setNotificationWarning(null);
+          }
+        })
+        .catch(() => {
+          // The next playback attempt will report a real permission failure.
+        });
+    });
+
+    return () => subscription.remove();
+  }, [synchronize]);
+
   const runPlayerAction = useCallback(
     async (action: () => Promise<void>) => {
       setError(null);
@@ -166,7 +201,7 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
 
   const actions = useMemo(
     () => ({
-      playQueue: async (songs: Song[], selectedIndex: number) => {
+      playQueue: async (songs: Song[], selectedIndex: number, options?: PlayQueueOptions) => {
         let warning: string | null = null;
         try {
           if (!(await requestMediaNotificationPermission())) {
@@ -178,7 +213,7 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
           warning = 'Could not verify notification permission; Android media controls may be hidden.';
         }
         setNotificationWarning(warning);
-        await runPlayerAction(() => playQueue(songs, selectedIndex));
+        await runPlayerAction(() => playQueue(songs, selectedIndex, options));
       },
       play: () => runPlayerAction(play),
       pause: () => runPlayerAction(pause),

@@ -1,4 +1,4 @@
-import { Pause, Play, Repeat2, Shuffle, SkipBack, SkipForward } from 'lucide-react-native';
+import { Pause, Play, Repeat1, Repeat2, Shuffle, SkipBack, SkipForward } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Colors } from '@/constants/colors';
@@ -8,6 +8,7 @@ import type { RepeatMode } from '@/types/playback';
 interface PlaybackControlsProps {
   disabled: boolean;
   shuffleDisabled: boolean;
+  nextDisabled: boolean;
   isPlaying: boolean;
   isShuffled: boolean;
   repeatMode: RepeatMode;
@@ -21,6 +22,7 @@ interface PlaybackControlsProps {
 export function PlaybackControls({
   disabled,
   shuffleDisabled,
+  nextDisabled,
   isPlaying,
   isShuffled,
   repeatMode,
@@ -30,6 +32,8 @@ export function PlaybackControls({
   onShuffle,
   onRepeat,
 }: PlaybackControlsProps) {
+  const RepeatIcon = repeatMode === 'single' ? Repeat1 : Repeat2;
+
   return (
     <View style={styles.container}>
       <Pressable
@@ -93,13 +97,13 @@ export function PlaybackControls({
       <Pressable
         accessibilityLabel="Next track"
         accessibilityRole="button"
-        accessibilityState={{ disabled }}
-        disabled={disabled}
+        accessibilityState={{ disabled: nextDisabled }}
+        disabled={nextDisabled}
         hitSlop={4}
         onPress={onNext}
         style={({ pressed }) => [
           styles.skipControl,
-          disabled && styles.disabledControl,
+          nextDisabled && styles.disabledControl,
           pressed && styles.pressed,
         ]}>
         <SkipForward color={Colors.text} fill={Colors.text} size={26} />
@@ -122,7 +126,7 @@ export function PlaybackControls({
           disabled && styles.disabledControl,
           pressed && styles.pressed,
         ]}>
-        <Repeat2
+        <RepeatIcon
           color={repeatMode === 'none' ? Colors.secondary : Colors.accent}
           size={20}
           strokeWidth={2}

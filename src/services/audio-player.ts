@@ -7,10 +7,11 @@ import {
   type AudioPlaylistLoopMode,
   type AudioPlaylistStatus,
 } from 'expo-audio';
-import { Platform } from 'react-native';
+import { PermissionsAndroid, Platform } from 'react-native';
 
 import {
   getCachedAlbumArtwork,
+  hasResolvedAlbumArtwork,
   requestAlbumArtwork,
   subscribeToAlbumArtwork,
 } from '@/services/album-artwork';
@@ -30,6 +31,7 @@ let isShuffled = false;
 let repeatMode: AudioPlaylistLoopMode = 'none';
 let initialization: Promise<void> | null = null;
 let notificationPermissionGranted: boolean | null = null;
+let shuffleTransitionInFlight = false;
 const validatedQueues = new WeakSet<Song[]>();
 const playbackListeners = new Set<{
   onChange: () => void;
@@ -64,6 +66,30 @@ export async function requestMediaNotificationPermission(): Promise<boolean> {
   const permission = await requestNotificationPermissionsAsync();
   notificationPermissionGranted = permission.granted;
   return permission.granted;
+}
+
+/**
+ * Re-checks an existing notification-permission decision without opening a
+ * system dialog. Used when the app returns to the foreground so a permission
+ * granted in Android settings takes effect without restarting the app.
+ */
+export async function checkMediaNotificationPermission(): Promise<boolean> {
+  if (Platform.OS !== 'android' || Number(Platform.Version) < 33) {
+    return true;
+  }
+
+  try {
+    const granted = await PermissionsAndroid.check(
+      PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
+    );
+    if (granted) {
+      notificationPermissionGranted = true;
+    }
+    return granted;
+  } catch (error) {
+    console.warn('Could not check the Android notification permission.', error);
+    return notificationPermissionGranted ?? false;
+  }
 }
 
 function getLockScreenMetadata(song: Song): AudioMetadata {
@@ -116,6 +142,13 @@ function resolveLockScreenArtwork(player: AudioPlaylist, song: Song): void {
 
   const albumId = song.albumId;
   if (!albumId) {
+    return;
+  }
+
+  // A previous lookup already established that this album has no artwork.
+  // Subscribing again would never receive a result and would leak a listener
+  // for the rest of the session.
+  if (hasResolvedAlbumArtwork(albumId)) {
     return;
   }
 
@@ -210,7 +243,22 @@ export async function getPlaybackSnapshot(): Promise<PlaybackSnapshot> {
   };
 }
 
-export async function playQueue(songs: Song[], selectedIndex: number): Promise<void> {
+export interface PlayQueueOptions {
+  /**
+   * The incoming order is already randomized. Keeping this flag in sync lets
+   * the player's shuffle control show the real state and restore the original
+   * order when the user turns shuffle off.
+   */
+  shuffled?: boolean;
+  /** Original (unshuffled) order used to restore the queue. */
+  unshuffledSongs?: Song[];
+}
+
+export async function playQueue(
+  songs: Song[],
+  selectedIndex: number,
+  options?: PlayQueueOptions,
+): Promise<void> {
   await initializePlayer();
   if (!Number.isInteger(selectedIndex) || selectedIndex < 0 || selectedIndex >= songs.length) {
     throw new RangeError('Select a song from the current library before starting playback.');
@@ -247,7 +295,7 @@ export async function playQueue(songs: Song[], selectedIndex: number): Promise<v
   }
 
   const currentPlaylist = playlist;
-  const unchangedQueue =
+  const queueMatchesCurrent =
     currentPlaylist !== null &&
     (uniqueSongs === queue ||
       (queue.length === uniqueSongs.length &&
@@ -257,13 +305,34 @@ export async function playQueue(songs: Song[], selectedIndex: number): Promise<v
   const player =
     currentPlaylist === null
       ? createPlaylist(uniqueSongs)
-      : unchangedQueue
+      : queueMatchesCurrent
         ? currentPlaylist
         : replacePlaylistQueue(currentPlaylist, uniqueSongs);
+
   playlist = player;
+
+  if (!queueMatchesCurrent) {
+    isShuffled = options?.shuffled === true;
+    const originalOrder = options?.unshuffledSongs;
+    unshuffledQueue =
+      isShuffled && originalOrder && originalOrder.length === uniqueSongs.length
+        ? originalOrder
+        : uniqueSongs;
+  } else if (options?.shuffled !== undefined) {
+    // Home can re-announce the same queue after a sort change; keep the
+    // shuffle flag authoritative without disturbing an active queue.
+    isShuffled = options.shuffled;
+    if (isShuffled) {
+      const originalOrder = options.unshuffledSongs;
+      if (originalOrder && originalOrder.length === uniqueSongs.length) {
+        unshuffledQueue = originalOrder;
+      }
+    } else {
+      unshuffledQueue = uniqueSongs;
+    }
+  }
+
   queue = uniqueSongs;
-  unshuffledQueue = uniqueSongs;
-  isShuffled = false;
   player.skipTo(queueIndex);
   activateLockScreen(player);
   player.play();
@@ -349,36 +418,55 @@ export async function skipToPrevious(): Promise<void> {
 
 export async function toggleShuffle(): Promise<void> {
   await initializePlayer();
-  if (!playlist || queue.length < 2) {
+  if (!playlist || queue.length < 2 || shuffleTransitionInFlight) {
     return;
   }
 
-  const player = playlist;
-  const currentSong = queue[player.currentIndex];
-  if (!currentSong) {
-    throw new Error('The current song is unavailable in the playback queue.');
-  }
+  shuffleTransitionInFlight = true;
+  try {
+    const player = playlist;
+    const currentSong = queue[player.currentIndex];
+    if (!currentSong) {
+      throw new Error('The current song is unavailable in the playback queue.');
+    }
 
-  const wasPlaying = player.playing;
-  const currentTime = player.currentTime;
-  const nextQueue = isShuffled
-    ? unshuffledQueue
-    : shuffleSongs(queue, currentSong.id);
-  const nextIndex = nextQueue.findIndex((song) => song.id === currentSong.id);
-  if (nextIndex < 0 || nextQueue.length !== queue.length) {
-    throw new Error('The playback queue could not be reordered safely.');
-  }
+    const wasPlaying = player.playing;
+    const currentTime = player.currentTime;
+    const nextQueue = isShuffled
+      ? unshuffledQueue
+      : shuffleSongs(queue, currentSong.id);
+    const nextIndex = nextQueue.findIndex((song) => song.id === currentSong.id);
+    if (nextIndex < 0 || nextQueue.length !== queue.length) {
+      throw new Error('The playback queue could not be reordered safely.');
+    }
 
-  if (!isShuffled) {
-    unshuffledQueue = queue;
-  }
-  const nextPlaylist = replacePlaylistQueue(player, nextQueue);
-  isShuffled = !isShuffled;
-  nextPlaylist.skipTo(nextIndex);
-  await nextPlaylist.seekTo(currentTime);
-  activateLockScreen(nextPlaylist);
-  if (wasPlaying) {
-    nextPlaylist.play();
+    if (!isShuffled) {
+      unshuffledQueue = queue;
+    }
+    const nextPlaylist = replacePlaylistQueue(player, nextQueue);
+    isShuffled = !isShuffled;
+    nextPlaylist.skipTo(nextIndex);
+
+    try {
+      await nextPlaylist.seekTo(currentTime);
+    } catch (seekError) {
+      // A concurrent queue action may have replaced this playlist while the
+      // seek was pending; the replacement owns playback now.
+      if (playlist !== nextPlaylist) {
+        return;
+      }
+      throw seekError;
+    }
+
+    if (playlist !== nextPlaylist) {
+      return;
+    }
+    activateLockScreen(nextPlaylist);
+    if (wasPlaying) {
+      nextPlaylist.play();
+    }
+  } finally {
+    shuffleTransitionInFlight = false;
   }
 }
 

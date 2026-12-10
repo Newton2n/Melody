@@ -1,5 +1,6 @@
 import { router, usePathname } from 'expo-router';
 import { Disc3, Library } from 'lucide-react-native';
+import { useEffect, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -18,11 +19,17 @@ export function BottomNavigation() {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
   const { currentSong } = usePlaybackLibrary();
+  const navigationLock = useRef(false);
+
+  useEffect(() => {
+    navigationLock.current = false;
+  }, [pathname]);
 
   const navigate = (href: NavigationHref) => {
-    if (pathname === href) {
+    if (pathname === href || navigationLock.current) {
       return;
     }
+    navigationLock.current = true;
 
     if (href === '/') {
       if (router.canGoBack()) {
@@ -33,7 +40,7 @@ export function BottomNavigation() {
       return;
     }
 
-    router.push('/player');
+    router.navigate('/player');
   };
 
   return (

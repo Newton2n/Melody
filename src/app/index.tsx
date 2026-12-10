@@ -58,7 +58,7 @@ export default function HomeScreen() {
     for (const song of songs) {
       index.set(
         song.id,
-        `${song.title}\n${song.artist ?? ''}\n${song.album ?? ''}`.toLocaleLowerCase(),
+        `${song.title}\n${song.artist ?? 'Unknown artist'}\n${song.album ?? ''}`.toLocaleLowerCase(),
       );
     }
     return index;
@@ -72,8 +72,8 @@ export default function HomeScreen() {
     return sortedSongs.filter((song) => searchIndex.get(song.id)?.includes(search));
   }, [query, searchIndex, sortedSongs]);
 
-  const hasDateAdded = useMemo(
-    () => songs.some((song) => song.dateAdded !== null),
+  const hasMissingDateAdded = useMemo(
+    () => songs.some((song) => song.dateAdded === null),
     [songs],
   );
 
@@ -84,11 +84,15 @@ export default function HomeScreen() {
     (song: Song) => {
       const index = sortedSongs.findIndex((librarySong) => librarySong.id === song.id);
       if (index >= 0) {
-        void playQueue(sortedSongs, index);
-        router.push('/player');
+        void playQueue(
+          sortedSongs,
+          index,
+          sortMode === 'shuffle' ? { shuffled: true, unshuffledSongs: songs } : undefined,
+        );
+        router.navigate('/player');
       }
     },
-    [playQueue, sortedSongs],
+    [playQueue, songs, sortMode, sortedSongs],
   );
 
   const shuffleAll = useCallback(() => {
@@ -98,8 +102,8 @@ export default function HomeScreen() {
     const shuffled = shuffleSongs(songs, currentSongId ?? null);
     setShuffleOrder(shuffled.map((song) => song.id));
     setSortMode('shuffle');
-    void playQueue(shuffled, 0);
-    router.push('/player');
+    void playQueue(shuffled, 0, { shuffled: true, unshuffledSongs: songs });
+    router.navigate('/player');
   }, [currentSongId, playQueue, songs]);
 
   const chooseSortMode = useCallback(
@@ -313,7 +317,7 @@ export default function HomeScreen() {
       </View>
 
       <SortSheet
-        hasDateAdded={hasDateAdded}
+        hasMissingDateAdded={hasMissingDateAdded}
         onClose={() => setSortMenuVisible(false)}
         onSelect={chooseSortMode}
         sortMode={sortMode}

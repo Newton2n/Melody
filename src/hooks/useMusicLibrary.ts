@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Platform } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, Platform } from 'react-native';
 
 import {
   AudioLibraryPermissionError,
@@ -25,6 +25,8 @@ export function useMusicLibrary() {
     error: null,
     canAskAgain: true,
   });
+  const statusRef = useRef(library.status);
+  statusRef.current = library.status;
 
   const loadLibrary = useCallback(async (requestPermission = false, forceRefresh = false) => {
     if (Platform.OS !== 'android') {
@@ -78,6 +80,18 @@ export function useMusicLibrary() {
 
   useEffect(() => {
     void loadLibrary(true);
+  }, [loadLibrary]);
+
+  // After the user grants audio access in Android settings, the app must
+  // re-check on return instead of staying on the "access needed" screen.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active' && statusRef.current === 'denied') {
+        void loadLibrary(false, true);
+      }
+    });
+
+    return () => subscription.remove();
   }, [loadLibrary]);
 
   return {
