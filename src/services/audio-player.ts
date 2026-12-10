@@ -1,10 +1,12 @@
 import {
   createAudioPlaylist,
+  requestNotificationPermissionsAsync,
   setAudioModeAsync,
   type AudioMetadata,
   type AudioPlaylist,
   type AudioPlaylistStatus,
 } from 'expo-audio';
+import { Platform } from 'react-native';
 
 import type { PlaybackSnapshot } from '@/types/playback';
 import type { Song } from '@/types/music';
@@ -17,7 +19,6 @@ const lockScreenOptions = {
 let playlist: AudioPlaylist | null = null;
 let queue: Song[] = [];
 let initialization: Promise<void> | null = null;
-let playlistSubscriptions: { remove: () => void }[] = [];
 const playbackListeners = new Set<{
   onChange: () => void;
   onError: (message: string) => void;
@@ -40,6 +41,15 @@ export function initializePlayer(): Promise<void> {
   return initialization;
 }
 
+export async function requestMediaNotificationPermission(): Promise<boolean> {
+  if (Platform.OS !== 'android') {
+    return true;
+  }
+
+  const permission = await requestNotificationPermissionsAsync();
+  return permission.granted;
+}
+
 function getLockScreenMetadata(song: Song): AudioMetadata {
   return {
     title: song.title,
@@ -60,42 +70,68 @@ function getErrorMessage(status: AudioPlaylistStatus): string | null {
 }
 
 function attachPlaylistListeners(player: AudioPlaylist): void {
-  playlistSubscriptions = [
-    player.addListener('playlistStatusUpdate', (status) => {
-      const error = getErrorMessage(status);
-      if (error) {
-        playbackListeners.forEach((listener) => listener.onError(error));
-      }
-      playbackListeners.forEach((listener) => listener.onChange());
-    }),
-    player.addListener('trackChanged', ({ currentIndex }) => {
-      const song = queue[currentIndex];
-      if (song) {
-        player.updateLockScreenMetadata(getLockScreenMetadata(song));
-      }
-      playbackListeners.forEach((listener) => listener.onChange());
-    }),
-  ];
+  player.addListener('playlistStatusUpdate', (status) => {
+    const error = getErrorMessage(status);
+    if (error) {
+      playbackListeners.forEach((listener) => listener.onError(error));
+    }
+    playbackListeners.forEach((listener) => listener.onChange());
+  });
+  player.addListener('trackChanged', ({ currentIndex }) => {
+    const song = queue[currentIndex];
+    if (song) {
+      player.updateLockScreenMetadata(getLockScreenMetadata(song));
+    }
+    playbackListeners.forEach((listener) => listener.onChange());
+  });
 }
 
-function replacePlaylist(songs: Song[]): AudioPlaylist {
-  const nextPlaylist = createAudioPlaylist({
+function createPlaylist(songs: Song[]): AudioPlaylist {
+  const player = createAudioPlaylist({
     sources: songs.map((song) => ({ uri: song.uri, name: song.title })),
     updateInterval: 500,
     loop: 'none',
   });
-  const previousPlaylist = playlist;
 
-  previousPlaylist?.pause();
-  previousPlaylist?.clearLockScreenControls();
-  playlistSubscriptions.forEach((subscription) => subscription.remove());
-  playlistSubscriptions = [];
-  playlist = nextPlaylist;
+  playlist = player;
   queue = songs;
-  attachPlaylistListeners(nextPlaylist);
-  previousPlaylist?.destroy();
+  attachPlaylistListeners(player);
 
-  return nextPlaylist;
+  return player;
+}
+
+function updatePlaylistQueue(player: AudioPlaylist, songs: Song[]): void {
+  const previousCount = player.trackCount;
+  if (previousCount !== queue.length) {
+    throw new Error('The playback queue is out of sync with the native player.');
+  }
+
+  const wasPlaying = player.playing;
+  player.pause();
+  let addedCount = 0;
+  try {
+    for (const song of songs) {
+      player.add({ uri: song.uri, name: song.title });
+      if (player.trackCount !== previousCount + addedCount + 1) {
+        throw new Error(`Could not add "${song.title}" to the playback queue.`);
+      }
+      addedCount += 1;
+    }
+
+    for (let index = 0; index < previousCount; index += 1) {
+      player.remove(0);
+    }
+    queue = songs;
+  } catch (error) {
+    while (player.trackCount > previousCount) {
+      player.remove(player.trackCount - 1);
+    }
+    if (wasPlaying) {
+      activateLockScreen(player);
+      player.play();
+    }
+    throw error;
+  }
 }
 
 export async function getPlaybackSnapshot(): Promise<PlaybackSnapshot> {
@@ -161,16 +197,21 @@ export async function playQueue(songs: Song[], selectedIndex: number): Promise<v
     throw new Error('The selected song is no longer available in the playback queue.');
   }
 
-  const unchangedQueue =
-    playlist !== null &&
-    queue.length === uniqueSongs.length &&
-    queue.every((song, index) => song.id === uniqueSongs[index].id && song.uri === uniqueSongs[index].uri);
-  let player: AudioPlaylist;
-  if (unchangedQueue && playlist) {
-    player = playlist;
-    queue = uniqueSongs;
+  const currentPlaylist = playlist;
+  const player = currentPlaylist ?? createPlaylist(uniqueSongs);
+  if (currentPlaylist) {
+    const unchangedQueue =
+      queue.length === uniqueSongs.length &&
+      queue.every(
+        (song, index) => song.id === uniqueSongs[index].id && song.uri === uniqueSongs[index].uri,
+      );
+    if (unchangedQueue) {
+      queue = uniqueSongs;
+    } else {
+      updatePlaylistQueue(player, uniqueSongs);
+    }
   } else {
-    player = replacePlaylist(uniqueSongs);
+    queue = uniqueSongs;
   }
 
   player.skipTo(queueIndex);

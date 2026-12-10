@@ -103,8 +103,17 @@ export default function PlayerScreen() {
             onPrevious={() => void playback.skipToPrevious()}
           />
 
-          <Text style={[styles.status, playback.error && styles.error]}>
+          <Text
+            style={[
+              styles.status,
+              playback.error
+                ? styles.error
+                : playback.notificationWarning
+                  ? styles.notificationWarning
+                  : null,
+            ]}>
             {playback.error ??
+              playback.notificationWarning ??
               (playback.status === 'initializing'
                 ? 'Preparing audio player…'
                 : playback.status === 'unsupported'
@@ -213,8 +222,12 @@ const styles = StyleSheet.create({
     minHeight: 18,
     color: Colors.muted,
     fontSize: 12,
+    lineHeight: 17,
     marginTop: Spacing.lg,
     textAlign: 'center',
+  },
+  notificationWarning: {
+    color: Colors.secondary,
   },
   error: {
     color: '#FF8B8B',

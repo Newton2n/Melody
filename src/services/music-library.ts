@@ -1,15 +1,16 @@
 import {
-  AssetField,
-  MediaType,
-  Query,
   getPermissionsAsync,
   requestPermissionsAsync,
   type PermissionResponse,
 } from 'expo-media-library';
 
+import { getMediaStoreAudioAssets } from '../../modules/media-store-audio';
 import type { Song } from '@/types/music';
 
-const pageSize = 100;
+function normalizeTag(value: string | null): string | null {
+  const tag = value?.trim();
+  return tag && tag.toLocaleLowerCase() !== '<unknown>' ? tag : null;
+}
 
 export class AudioLibraryPermissionError extends Error {
   constructor(readonly canAskAgain: boolean) {
@@ -34,63 +35,41 @@ export async function getMusicLibrary(): Promise<Song[]> {
 
   const songsById = new Map<string, Song>();
   const seenUris = new Set<string>();
-  let offset = 0;
   let skippedAssets = 0;
+  const assets = await getMediaStoreAudioAssets();
 
-  while (true) {
-    const assets = await new Query()
-      .eq(AssetField.MEDIA_TYPE, MediaType.AUDIO)
-      .orderBy({ key: AssetField.CREATION_TIME, ascending: false })
-      .limit(pageSize)
-      .offset(offset)
-      .exe();
-
-    const normalized = await Promise.all(
-      assets.map(async (asset): Promise<Song | null> => {
-        try {
-          const info = await asset.getInfo();
-          const filename = info.filename.trim();
-          if (!filename || !info.uri) {
-            return null;
-          }
-
-          const title = filename.replace(/\.[^.]+$/, '').trim() || filename;
-          return {
-            id: info.id,
-            uri: info.uri,
-            filename,
-            title,
-            artist: null,
-            album: null,
-            duration: info.duration,
-            artworkUri: null,
-            dateAdded: info.creationTime,
-          };
-        } catch {
-          skippedAssets += 1;
-          return null;
-        }
-      }),
-    );
-
-    for (const song of normalized) {
-      if (song && !songsById.has(song.id) && !seenUris.has(song.uri)) {
-        songsById.set(song.id, song);
-        seenUris.add(song.uri);
-      }
+  for (const asset of assets) {
+    const filename = normalizeTag(asset.filename);
+    if (!filename || !asset.id || !asset.uri) {
+      skippedAssets += 1;
+      continue;
     }
 
-    if (assets.length < pageSize) {
-      break;
+    const title =
+      normalizeTag(asset.title) ?? (filename.replace(/\.[^.]+$/, '').trim() || filename);
+    const song: Song = {
+      id: asset.id,
+      uri: asset.uri,
+      filename,
+      title,
+      artist: normalizeTag(asset.artist),
+      album: normalizeTag(asset.album),
+      duration: asset.duration,
+      artworkUri: asset.artworkUri,
+      dateAdded: asset.dateAdded,
+    };
+
+    if (!songsById.has(song.id) && !seenUris.has(song.uri)) {
+      songsById.set(song.id, song);
+      seenUris.add(song.uri);
+    } else {
+      skippedAssets += 1;
     }
-    offset += assets.length;
   }
 
   if (skippedAssets > 0) {
-    console.warn(`Skipped ${skippedAssets} audio file(s) that became inaccessible during scanning.`);
+    console.warn(`Skipped ${skippedAssets} invalid or duplicate audio file(s) during scanning.`);
   }
 
-  return [...songsById.values()].sort(
-    (first, second) => (second.dateAdded ?? 0) - (first.dateAdded ?? 0),
-  );
+  return [...songsById.values()];
 }

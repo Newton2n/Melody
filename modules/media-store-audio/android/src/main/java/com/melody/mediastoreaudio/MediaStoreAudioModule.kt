@@ -1,0 +1,124 @@
+package com.melody.mediastoreaudio
+
+import android.content.ContentUris
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import android.util.Log
+import expo.modules.kotlin.exception.Exceptions
+import expo.modules.kotlin.functions.Coroutine
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+import java.io.File
+
+private const val LOG_TAG = "MediaStoreAudioModule"
+
+class MediaStoreAudioModule : Module() {
+  override fun definition() = ModuleDefinition {
+    Name("MediaStoreAudio")
+
+    AsyncFunction("getAudioAssets") Coroutine { ->
+      val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+      queryAudioAssets(context)
+    }
+  }
+
+  private fun queryAudioAssets(context: Context): List<Map<String, Any?>> {
+    val resolver = context.contentResolver
+    val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+    } else {
+      MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+    }
+    val projection = arrayOf(
+      MediaStore.Audio.Media._ID,
+      MediaStore.Audio.Media.DISPLAY_NAME,
+      MediaStore.Audio.Media.TITLE,
+      MediaStore.Audio.Media.ARTIST,
+      MediaStore.Audio.Media.ALBUM,
+      MediaStore.Audio.Media.DURATION,
+      MediaStore.Audio.Media.DATE_ADDED,
+      MediaStore.Audio.Media.ALBUM_ID
+    )
+    val artworkByAlbumId = queryAlbumArtwork(context)
+    val cursor = resolver.query(
+      collection,
+      projection,
+      null,
+      null,
+      "${MediaStore.Audio.Media.DATE_ADDED} DESC, ${MediaStore.Audio.Media._ID} ASC"
+    ) ?: throw IllegalStateException("Android MediaStore did not return the audio library.")
+
+    return cursor.use { result ->
+      val idColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+      val filenameColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+      val titleColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+      val artistColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+      val albumColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+      val durationColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+      val addedColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+      val albumIdColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
+      val assets = mutableListOf<Map<String, Any?>>()
+
+      while (result.moveToNext()) {
+        val id = result.getLong(idColumn)
+        val albumId = if (result.isNull(albumIdColumn)) null else result.getLong(albumIdColumn)
+        val dateAddedSeconds = if (result.isNull(addedColumn)) null else result.getLong(addedColumn)
+        val durationMillis = if (result.isNull(durationColumn)) null else result.getLong(durationColumn)
+
+        assets.add(
+          mapOf(
+            "id" to id.toString(),
+            "uri" to ContentUris.withAppendedId(collection, id).toString(),
+            "filename" to result.getString(filenameColumn),
+            "title" to result.getString(titleColumn),
+            "artist" to result.getString(artistColumn),
+            "album" to result.getString(albumColumn),
+            "duration" to durationMillis?.takeIf { it >= 0L }?.div(1000.0),
+            "artworkUri" to albumId?.let { artworkByAlbumId[it] },
+            "dateAdded" to dateAddedSeconds?.takeIf { it > 0L }?.times(1000L)
+          )
+        )
+      }
+
+      assets
+    }
+  }
+
+  private fun queryAlbumArtwork(context: Context): Map<Long, String> {
+    val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      MediaStore.Audio.Albums.getContentUri(MediaStore.VOLUME_EXTERNAL)
+    } else {
+      MediaStore.Audio.Albums.EXTERNAL_CONTENT_URI
+    }
+    val projection = arrayOf(
+      MediaStore.Audio.Albums._ID,
+      MediaStore.Audio.Albums.ALBUM_ART
+    )
+    val cursor = context.contentResolver.query(collection, projection, null, null, null)
+    if (cursor == null) {
+      Log.w(LOG_TAG, "MediaStore did not return album artwork metadata; continuing without artwork.")
+      return emptyMap()
+    }
+
+    return cursor.use { result ->
+      val idColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Albums._ID)
+      val artworkColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Albums.ALBUM_ART)
+      val artworkByAlbumId = mutableMapOf<Long, String>()
+
+      while (result.moveToNext()) {
+        if (result.isNull(artworkColumn)) {
+          continue
+        }
+
+        val artworkFile = File(result.getString(artworkColumn))
+        if (artworkFile.isFile && artworkFile.canRead()) {
+          artworkByAlbumId[result.getLong(idColumn)] = Uri.fromFile(artworkFile).toString()
+        }
+      }
+
+      artworkByAlbumId
+    }
+  }
+}

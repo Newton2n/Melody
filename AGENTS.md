@@ -10,7 +10,8 @@ Melody is a lightweight, Android-first music player for audio stored on the user
 - TypeScript and Expo Router
 - React Native `StyleSheet` for styling
 - Lucide React Native for icons
-- Expo Media Library for Android audio discovery
+- Expo Media Library for granular Android audio-permission handling
+- Local Expo Modules API module for Android MediaStore audio discovery, metadata, and artwork
 - Expo Audio for native playback, queue management, and background media controls
 
 ## Architecture rules
@@ -20,9 +21,11 @@ Melody is a lightweight, Android-first music player for audio stored on the user
 - Keep playback state separate from navigation state.
 - Reuse focused components; avoid global state until a concrete need exists.
 - Do not add a backend, database, authentication, ads, or unrelated features.
-- Keep one active native audio playlist independent of route mounts; rebuild it only when the track queue changes.
+- Keep one active native audio playlist independent of route mounts; mutate its queue in place.
 - Keep the native player authoritative and mirror its events in the root playback provider.
 - Treat Android media permissions and native build requirements explicitly.
+- Use MediaStore `DATE_ADDED` for added-time sorting; never substitute file creation or modification times.
+- Pass only actual, available song tags and artwork to the Android media session; missing metadata stays nullable.
 
 ## Folder structure
 
@@ -44,6 +47,8 @@ assets/
   fonts/
   icons/
   images/
+modules/
+  media-store-audio/    # Android MediaStore query exposed through the Expo Modules API
 ```
 
 Avoid duplicate component directories and empty placeholder files.
@@ -55,6 +60,7 @@ Avoid duplicate component directories and empty placeholder files.
 - Keep components small and give them a clear responsibility.
 - Use Expo Router for navigation.
 - Use nullable types for device metadata that may be missing.
+- Keep native MediaStore calls inside the local module and normalize results in the music-library service.
 - Surface permission and native integration errors when those features are added; do not silently substitute success-shaped results.
 
 ## Dependency rules
@@ -64,14 +70,13 @@ Avoid duplicate component directories and empty placeholder files.
 - Keep dependencies minimal; do not add Redux, React Query, Axios, Firebase, Supabase, or backend libraries.
 - Background playback requires an Android development or production build with the Expo Audio config plugin.
 - Set Expo Audio's `recordAudioAndroid` option to `false`; local music playback must not request microphone permission.
-- Use only audio library access. Android 13+ requests `READ_MEDIA_AUDIO`; legacy Android versions use the platform's audio-library permission.
+- Use only audio library access. Android 13+ requests `READ_MEDIA_AUDIO` and notification permission; legacy Android versions use the platform's audio-library permission.
 - Do not add Zustand unless playback/library state demonstrates a real need.
 
 ## Future development roadmap
 
-1. Validate audio library access and playback across supported Android versions and physical devices.
+1. Validate audio library access, MediaStore metadata/artwork, and playback across supported Android versions and physical devices.
 2. Verify notification, lock-screen, headset/Bluetooth controls, and audio interruptions on hardware.
-3. Add richer MediaStore tag and artwork retrieval only if needed; Expo Media Library currently exposes filename, duration, and timestamps for audio assets.
 
 ## Expo has changed — do not trust your training data
 

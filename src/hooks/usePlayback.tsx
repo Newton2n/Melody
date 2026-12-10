@@ -15,6 +15,7 @@ import {
   pause,
   play,
   playQueue,
+  requestMediaNotificationPermission,
   seekTo,
   skipToNext,
   skipToPrevious,
@@ -28,6 +29,7 @@ import type { Song } from '@/types/music';
 interface PlaybackContextValue extends PlaybackSnapshot {
   status: PlaybackStatus;
   error: string | null;
+  notificationWarning: string | null;
   isPlaying: boolean;
   playQueue: (songs: Song[], selectedIndex: number) => Promise<void>;
   play: () => Promise<void>;
@@ -61,6 +63,7 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
     Platform.OS === 'web' ? 'unsupported' : 'initializing',
   );
   const [error, setError] = useState<string | null>(null);
+  const [notificationWarning, setNotificationWarning] = useState<string | null>(null);
 
   const synchronize = useCallback(async () => {
     const nextSnapshot = await getPlaybackSnapshot();
@@ -132,8 +135,20 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
 
   const actions = useMemo(
     () => ({
-      playQueue: (songs: Song[], selectedIndex: number) =>
-        runPlayerAction(() => playQueue(songs, selectedIndex)),
+      playQueue: async (songs: Song[], selectedIndex: number) => {
+        let warning: string | null = null;
+        try {
+          if (!(await requestMediaNotificationPermission())) {
+            warning =
+              'Android notification permission is off. Enable it in system settings to show media controls.';
+          }
+        } catch (permissionError) {
+          console.error('Could not request Android media notification permission.', permissionError);
+          warning = 'Could not verify notification permission; Android media controls may be hidden.';
+        }
+        setNotificationWarning(warning);
+        await runPlayerAction(() => playQueue(songs, selectedIndex));
+      },
       play: () => runPlayerAction(play),
       pause: () => runPlayerAction(pause),
       togglePlayback: () => runPlayerAction(togglePlayback),
@@ -151,9 +166,10 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
       ...actions,
       status,
       error,
+      notificationWarning,
       isPlaying: snapshot.playbackState === 'playing' || snapshot.playbackState === 'buffering',
     }),
-    [actions, error, snapshot, status],
+    [actions, error, notificationWarning, snapshot, status],
   );
 
   return <PlaybackContext.Provider value={value}>{children}</PlaybackContext.Provider>;
