@@ -27,7 +27,7 @@ import { shuffleSongs } from '@/utils/shuffle-songs';
 import { SongSortOptions, sortSongs, type SongSortMode } from '@/utils/sort-songs';
 import type { Song } from '@/types/music';
 
-const LibraryCategories = ['Videos', 'Songs', 'Playlists', 'Folders'] as const;
+const LibraryCategories = ['Songs'] as const;
 
 export default function HomeScreen() {
   const [query, setQuery] = useState('');
@@ -191,9 +191,8 @@ export default function HomeScreen() {
             contentContainerStyle={styles.categoryList}
             horizontal
             showsHorizontalScrollIndicator={false}>
-            {LibraryCategories.map((category, index) => (
+            {LibraryCategories.map((category) => (
               <View key={category} style={styles.categorySlot}>
-                {index === 1 ? <View style={styles.categoryDivider} /> : null}
                 <View
                   accessibilityLabel={
                     category === 'Songs' ? category : `${category}, not available yet`
@@ -401,12 +400,6 @@ const styles = StyleSheet.create({
   categorySlot: {
     flexDirection: 'row',
     alignItems: 'center',
-  },
-  categoryDivider: {
-    width: StyleSheet.hairlineWidth,
-    height: 26,
-    marginRight: 6,
-    backgroundColor: Colors.muted,
   },
   categoryChip: {
     minHeight: 36,

@@ -1,0 +1,9 @@
+com.melody.mediastoreaudio.melody-media-store-audio-pngs-0 D:\appDev\music-player\Melody\modules\media-store-audio\android\build\generated\res\pngs\debug
+com.melody.mediastoreaudio.melody-media-store-audio-updated_navigation_xml-1 D:\appDev\music-player\Melody\modules\media-store-audio\android\build\generated\updated_navigation_xml\debug
+com.melody.mediastoreaudio.melody-media-store-audio-mergeDebugResources-2 D:\appDev\music-player\Melody\modules\media-store-audio\android\build\intermediates\incremental\debug\mergeDebugResources\merged.dir
+com.melody.mediastoreaudio.melody-media-store-audio-mergeDebugResources-3 D:\appDev\music-player\Melody\modules\media-store-audio\android\build\intermediates\incremental\debug\mergeDebugResources\stripped.dir
+com.melody.mediastoreaudio.melody-media-store-audio-debug-4 D:\appDev\music-player\Melody\modules\media-store-audio\android\build\intermediates\merged_res\debug\mergeDebugResources
+com.melody.mediastoreaudio.melody-media-store-audio-debug-5 D:\appDev\music-player\Melody\modules\media-store-audio\android\build\intermediates\packaged_res\debug\packageDebugResources
+com.melody.mediastoreaudio.melody-media-store-audio-debug-6 D:\appDev\music-player\Melody\modules\media-store-audio\android\src\debug\res
+com.melody.mediastoreaudio.melody-media-store-audio-main-7 D:\appDev\music-player\Melody\modules\media-store-audio\android\src\main\res
+gradleHome-0 C:\Users\pc\.gradle
