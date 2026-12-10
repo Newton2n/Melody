@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { Image } from 'expo-image';
-import { Search, Shuffle, SlidersHorizontal, X } from 'lucide-react-native';
-import { useCallback, useMemo, useState } from 'react';
+import { Search, SlidersHorizontal, X } from 'lucide-react-native';
+import { useCallback, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -19,7 +19,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { EmptyLibraryState } from '@/components/common/empty-library-state';
 import { SectionHeading } from '@/components/common/section-heading';
 import { SongRow } from '@/components/music/song-row';
-import { SortSheet } from '@/components/music/sort-sheet';
+import { SortIcons, SortSheet } from '@/components/music/sort-sheet';
 import { Colors } from '@/constants/colors';
 import { AppConfig, Layout, Radius, Spacing, Typography } from '@/constants/config';
 import { useMusicLibrary } from '@/hooks/useMusicLibrary';
@@ -44,6 +44,7 @@ export default function HomeScreen() {
   const [shuffleOrder, setShuffleOrder] = useState<number[]>([]);
   const [sortMenuVisible, setSortMenuVisible] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
+  const searchInputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const { songs, status, error, canAskAgain, refresh, requestPermission } = useMusicLibrary();
   const { currentSong, isPlaying } = usePlaybackLibrary();
   const { playQueue } = usePlaybackActions();
@@ -87,6 +88,7 @@ export default function HomeScreen() {
 
   const currentSortLabel =
     SongSortOptions.find((option) => option.value === sortMode)?.label ?? 'Name: A to Z';
+  const ActiveSortIcon = SortIcons[sortMode];
 
   const playSong = useCallback(
     (song: Song) => {
@@ -106,18 +108,6 @@ export default function HomeScreen() {
     [activeShuffleOrder, playQueue, songs, sortMode, sortedSongs],
   );
 
-  const shuffleAll = useCallback(() => {
-    if (songs.length === 0) {
-      return;
-    }
-    const currentIndex = songs.findIndex((song) => song.id === currentSongId);
-    const order = shuffleIndices(songs.length, currentIndex);
-    setShuffleOrder(order);
-    setSortMode('shuffle');
-    void playQueue(songs, order[0], { shuffled: true, shuffleOrder: order });
-    router.navigate('/player');
-  }, [currentSongId, playQueue, songs]);
-
   const chooseSortMode = useCallback(
     (mode: SongSortMode) => {
       if (mode === 'shuffle') {
@@ -129,6 +119,12 @@ export default function HomeScreen() {
     },
     [currentSongId, songs],
   );
+
+  const cycleSortMode = useCallback(() => {
+    const currentIndex = SongSortOptions.findIndex((option) => option.value === sortMode);
+    const nextOption = SongSortOptions[(currentIndex + 1) % SongSortOptions.length];
+    chooseSortMode(nextOption.value);
+  }, [chooseSortMode, sortMode]);
 
   const openSettings = async () => {
     try {
@@ -239,16 +235,15 @@ export default function HomeScreen() {
             </View>
             <View style={styles.topActions}>
               <Pressable
-                accessibilityLabel="Shuffle all songs"
+                accessibilityLabel={`Cycle sort order, currently ${currentSortLabel}`}
                 accessibilityRole="button"
-                disabled={songs.length === 0}
-                onPress={shuffleAll}
-                style={({ pressed }) => [
-                  styles.actionButton,
-                  songs.length === 0 && styles.disabledButton,
-                  pressed && songs.length > 0 && styles.pressed,
-                ]}>
-                <Shuffle color={Colors.accent} size={19} strokeWidth={2} />
+                onPress={cycleSortMode}
+                style={({ pressed }) => [styles.actionButton, pressed && styles.pressed]}>
+                <ActiveSortIcon
+                  color={sortMode === 'shuffle' ? Colors.accent : Colors.secondary}
+                  size={19}
+                  strokeWidth={2}
+                />
               </Pressable>
               <Pressable
                 accessibilityLabel={`Sort songs, currently ${currentSortLabel}`}
@@ -261,13 +256,16 @@ export default function HomeScreen() {
             </View>
           </View>
 
-          <View style={[styles.searchBox, searchFocused && styles.searchBoxFocused]}>
+          <Pressable
+            onPress={() => searchInputRef.current?.focus()}
+            style={[styles.searchBox, searchFocused && styles.searchBoxFocused]}>
             <Search
               color={searchFocused ? Colors.accent : Colors.muted}
               size={18}
               strokeWidth={2}
             />
             <TextInput
+              ref={searchInputRef}
               accessibilityLabel="Search songs, artists and albums"
               autoCapitalize="none"
               onBlur={() => setSearchFocused(false)}
@@ -290,7 +288,7 @@ export default function HomeScreen() {
                 <X color={Colors.secondary} size={17} strokeWidth={2} />
               </Pressable>
             ) : null}
-          </View>
+          </Pressable>
 
           <View style={styles.sectionRow}>
             <SectionHeading title="Songs" />
@@ -422,6 +420,8 @@ const styles = StyleSheet.create({
     ...Typography.body,
     flex: 1,
     paddingVertical: 0,
+    includeFontPadding: false,
+    textAlignVertical: 'center',
     color: Colors.text,
   },
   clearButton: {

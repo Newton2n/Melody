@@ -16,7 +16,7 @@
         "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#BC0202",
+        "backgroundColor": "#000000",
         "foregroundImage": "./assets/images/melody-adaptive-foreground.png",
         "monochromeImage": "./assets/images/melody-adaptive-foreground.png"
       },
