@@ -56,6 +56,7 @@ async function scanAudioAssets(): Promise<Song[]> {
       title,
       artist: normalizeTag(asset.artist),
       album: normalizeTag(asset.album),
+      albumId: asset.albumId,
       duration: asset.duration,
       artworkUri: asset.artworkUri,
       dateAdded: asset.dateAdded,

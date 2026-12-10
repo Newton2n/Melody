@@ -9,6 +9,11 @@ import {
 } from 'expo-audio';
 import { Platform } from 'react-native';
 
+import {
+  getCachedAlbumArtwork,
+  requestAlbumArtwork,
+  subscribeToAlbumArtwork,
+} from '@/services/album-artwork';
 import type { PlaybackSnapshot } from '@/types/playback';
 import type { Song } from '@/types/music';
 import { shuffleSongs } from '@/utils/shuffle-songs';
@@ -24,6 +29,8 @@ let unshuffledQueue: Song[] = [];
 let isShuffled = false;
 let repeatMode: AudioPlaylistLoopMode = 'none';
 let initialization: Promise<void> | null = null;
+let notificationPermissionGranted: boolean | null = null;
+const validatedQueues = new WeakSet<Song[]>();
 const playbackListeners = new Set<{
   onChange: () => void;
   onError: (message: string) => void;
@@ -50,8 +57,12 @@ export async function requestMediaNotificationPermission(): Promise<boolean> {
   if (Platform.OS !== 'android') {
     return true;
   }
+  if (notificationPermissionGranted !== null) {
+    return notificationPermissionGranted;
+  }
 
   const permission = await requestNotificationPermissionsAsync();
+  notificationPermissionGranted = permission.granted;
   return permission.granted;
 }
 
@@ -86,8 +97,43 @@ function attachPlaylistListeners(player: AudioPlaylist, songs: Song[]): void {
     const song = songs[currentIndex];
     if (song) {
       player.updateLockScreenMetadata(getLockScreenMetadata(song));
+      resolveLockScreenArtwork(player, song);
     }
     playbackListeners.forEach((listener) => listener.onChange());
+  });
+}
+
+function resolveLockScreenArtwork(player: AudioPlaylist, song: Song): void {
+  if (song.artworkUri) {
+    return;
+  }
+
+  const cachedArtwork = getCachedAlbumArtwork(song.albumId);
+  if (cachedArtwork) {
+    player.updateLockScreenMetadata(getLockScreenMetadata({ ...song, artworkUri: cachedArtwork }));
+    return;
+  }
+
+  const albumId = song.albumId;
+  if (!albumId) {
+    return;
+  }
+
+  requestAlbumArtwork(albumId);
+  let unsubscribe = () => {};
+  unsubscribe = subscribeToAlbumArtwork((resolvedAlbumId, artworkUri) => {
+    if (resolvedAlbumId !== albumId) {
+      return;
+    }
+    unsubscribe();
+    if (!artworkUri || playlist !== player) {
+      return;
+    }
+
+    const currentSong = queue[player.currentIndex];
+    if (currentSong?.albumId === albumId) {
+      player.updateLockScreenMetadata(getLockScreenMetadata({ ...currentSong, artworkUri }));
+    }
   });
 }
 
@@ -171,14 +217,25 @@ export async function playQueue(songs: Song[], selectedIndex: number): Promise<v
   }
 
   const selectedSong = songs[selectedIndex];
-  const uniqueSongs: Song[] = [];
-  const seenIds = new Set<string>();
-  const seenUris = new Set<string>();
-  for (const song of songs) {
-    if (!seenIds.has(song.id) && !seenUris.has(song.uri)) {
-      uniqueSongs.push(song);
-      seenIds.add(song.id);
-      seenUris.add(song.uri);
+  let uniqueSongs = songs;
+  if (!validatedQueues.has(songs)) {
+    const seenIds = new Set<string>();
+    const seenUris = new Set<string>();
+    const deduplicated: Song[] = [];
+    for (const song of songs) {
+      if (!seenIds.has(song.id) && !seenUris.has(song.uri)) {
+        deduplicated.push(song);
+        seenIds.add(song.id);
+        seenUris.add(song.uri);
+      }
+    }
+    uniqueSongs = deduplicated;
+    if (deduplicated.length === songs.length) {
+      // Library scans already remove duplicates, so remember the array and skip
+      // this pass the next time the same queue is played.
+      validatedQueues.add(songs);
+    } else {
+      validatedQueues.add(deduplicated);
     }
   }
 
@@ -192,10 +249,11 @@ export async function playQueue(songs: Song[], selectedIndex: number): Promise<v
   const currentPlaylist = playlist;
   const unchangedQueue =
     currentPlaylist !== null &&
-    queue.length === uniqueSongs.length &&
-    queue.every(
-      (song, index) => song.id === uniqueSongs[index].id && song.uri === uniqueSongs[index].uri,
-    );
+    (uniqueSongs === queue ||
+      (queue.length === uniqueSongs.length &&
+        queue.every(
+          (song, index) => song.id === uniqueSongs[index].id && song.uri === uniqueSongs[index].uri,
+        )));
   const player =
     currentPlaylist === null
       ? createPlaylist(uniqueSongs)
@@ -219,6 +277,7 @@ function activateLockScreen(player: AudioPlaylist): void {
       getLockScreenMetadata(currentSong),
       lockScreenOptions,
     );
+    resolveLockScreenArtwork(player, currentSong);
   }
 }
 

@@ -14,15 +14,12 @@ import {
 
 export const MiniPlayer = memo(function MiniPlayer() {
   const { currentSong: song, isPlaying, repeatMode, status } = usePlaybackLibrary();
-  const { duration, position } = usePlaybackProgress();
   const { togglePlayback, toggleRepeatMode } = usePlaybackActions();
 
   if (!song) {
     return null;
   }
 
-  const totalDuration = duration || song.duration || 0;
-  const progress = totalDuration > 0 ? Math.min(position / totalDuration, 1) : 0;
   const ready = status === 'ready';
   const repeatActive = repeatMode !== 'none';
   const RepeatIcon = repeatMode === 'single' ? Repeat1 : Repeat2;
@@ -40,6 +37,7 @@ export const MiniPlayer = memo(function MiniPlayer() {
             style={({ pressed }) => [styles.trackButton, pressed && styles.pressed]}>
             <AlbumArtwork
               accessibilityLabel={`${song.title} artwork`}
+              albumId={song.albumId}
               size={Layout.miniPlayerArtworkSize}
               style={styles.artwork}
               uri={song.artworkUri}
@@ -93,10 +91,21 @@ export const MiniPlayer = memo(function MiniPlayer() {
           </Pressable>
         </View>
 
-        <View style={styles.progressTrack}>
-          <View style={[styles.progressFill, { width: `${progress * 100}%` }]} />
-        </View>
+        <MiniPlayerProgress />
       </View>
+    </View>
+  );
+});
+
+const MiniPlayerProgress = memo(function MiniPlayerProgress() {
+  const { currentSong } = usePlaybackLibrary();
+  const { duration, position } = usePlaybackProgress();
+  const totalDuration = duration || currentSong?.duration || 0;
+  const progress = totalDuration > 0 ? Math.min(position / totalDuration, 1) : 0;
+
+  return (
+    <View style={styles.progressTrack}>
+      <View style={[styles.progressFill, { width: `${progress * 100}%` }]} />
     </View>
   );
 });

@@ -42,6 +42,7 @@ export const SongRow = memo(function SongRow({
       <View style={styles.artworkSlot}>
         <AlbumArtwork
           accessibilityLabel={`${song.title} artwork`}
+          albumId={song.albumId}
           size={Layout.songArtworkSize}
           style={[styles.artwork, isCurrent && styles.currentArtwork]}
           uri={song.artworkUri}

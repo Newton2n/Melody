@@ -53,18 +53,24 @@ export default function HomeScreen() {
     () => sortSongs(songs, sortMode, shuffleOrder),
     [shuffleOrder, songs, sortMode],
   );
+  const searchIndex = useMemo(() => {
+    const index = new Map<string, string>();
+    for (const song of songs) {
+      index.set(
+        song.id,
+        `${song.title}\n${song.artist ?? ''}\n${song.album ?? ''}`.toLocaleLowerCase(),
+      );
+    }
+    return index;
+  }, [songs]);
   const filteredSongs = useMemo(() => {
     const search = query.trim().toLocaleLowerCase();
     if (!search) {
       return sortedSongs;
     }
 
-    return sortedSongs.filter((song) =>
-      [song.title, song.artist, song.album].some((value) =>
-        value?.toLocaleLowerCase().includes(search),
-      ),
-    );
-  }, [query, sortedSongs]);
+    return sortedSongs.filter((song) => searchIndex.get(song.id)?.includes(search));
+  }, [query, searchIndex, sortedSongs]);
 
   const hasDateAdded = useMemo(
     () => songs.some((song) => song.dateAdded !== null),
@@ -210,7 +216,7 @@ export default function HomeScreen() {
             <View style={styles.brand}>
               <Image
                 contentFit="contain"
-                source={require('@/assets/images/melody-icon.png')}
+                source={require('@/assets/images/melody-mark.png')}
                 style={styles.brandLogo}
               />
               <Text style={styles.brandText}>{AppConfig.appName}</Text>

@@ -8,6 +8,7 @@ export interface MediaStoreAudioAsset {
   title: string | null;
   artist: string | null;
   album: string | null;
+  albumId: string | null;
   duration: number | null;
   artworkUri: string | null;
   dateAdded: number | null;
@@ -15,6 +16,7 @@ export interface MediaStoreAudioAsset {
 
 interface MediaStoreAudioNativeModule {
   getAudioAssets(): Promise<MediaStoreAudioAsset[]>;
+  getAlbumArtwork(albumIds: string[]): Promise<Record<string, string>>;
 }
 
 function getNativeModule(): MediaStoreAudioNativeModule {
@@ -37,4 +39,14 @@ export async function getMediaStoreAudioAssets(): Promise<MediaStoreAudioAsset[]
   }
 
   return getNativeModule().getAudioAssets();
+}
+
+export async function getMediaStoreAlbumArtwork(
+  albumIds: string[],
+): Promise<Record<string, string>> {
+  if (Platform.OS !== 'android' || albumIds.length === 0) {
+    return {};
+  }
+
+  return getNativeModule().getAlbumArtwork(albumIds);
 }

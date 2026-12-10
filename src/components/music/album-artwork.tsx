@@ -5,9 +5,11 @@ import type { StyleProp, ViewStyle } from 'react-native';
 import { StyleSheet, View } from 'react-native';
 
 import { Colors } from '@/constants/colors';
+import { useAlbumArtwork } from '@/hooks/useAlbumArtwork';
 
 interface AlbumArtworkProps {
   accessibilityLabel?: string;
+  albumId?: string | null;
   size: number;
   uri?: string | null;
   style?: StyleProp<ViewStyle>;
@@ -15,12 +17,14 @@ interface AlbumArtworkProps {
 
 export const AlbumArtwork = memo(function AlbumArtwork({
   accessibilityLabel = 'Album artwork',
+  albumId,
   size,
   uri,
   style,
 }: AlbumArtworkProps) {
   const [failedUri, setFailedUri] = useState<string | null>(null);
-  const displayedUri = uri && uri !== failedUri ? uri : null;
+  const resolvedUri = useAlbumArtwork(albumId, uri);
+  const displayedUri = resolvedUri && resolvedUri !== failedUri ? resolvedUri : null;
 
   return (
     <View

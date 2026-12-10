@@ -18,6 +18,9 @@ import java.io.FileOutputStream
 import java.io.IOException
 
 private const val LOG_TAG = "MediaStoreAudioModule"
+private const val ARTWORK_SIZE = 384
+private const val ARTWORK_QUALITY = 85
+private const val ARTWORK_FILE_PREFIX = "melody-album-art-"
 
 class MediaStoreAudioModule : Module() {
   override fun definition() = ModuleDefinition {
@@ -26,6 +29,14 @@ class MediaStoreAudioModule : Module() {
     AsyncFunction("getAudioAssets") Coroutine { ->
       val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
       queryAudioAssets(context)
+    }
+
+    // Artwork is extracted on demand so the initial MediaStore scan returns song
+    // metadata immediately. The UI asks for artwork for the albums it renders.
+    AsyncFunction("getAlbumArtwork") Coroutine { albumIds: List<String> ->
+      val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+      val ids = albumIds.mapNotNull { it.toLongOrNull() }.toSet()
+      queryAlbumArtwork(context, ids)
     }
   }
 
@@ -46,7 +57,7 @@ class MediaStoreAudioModule : Module() {
       MediaStore.Audio.Media.DATE_ADDED,
       MediaStore.Audio.Media.ALBUM_ID
     )
-    val albumIdsByAsset = mutableListOf<Long?>()
+    val albumIdByAsset = mutableListOf<Long?>()
     val musicSelection =
       "${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ? COLLATE NOCASE AND ${MediaStore.Audio.Media.IS_MUSIC} != 0"
     val cursor = resolver.query(
@@ -87,130 +98,167 @@ class MediaStoreAudioModule : Module() {
             "title" to result.getString(titleColumn),
             "artist" to result.getString(artistColumn),
             "album" to result.getString(albumColumn),
+            "albumId" to albumId?.toString(),
             "duration" to durationMillis?.takeIf { it >= 0L }?.div(1000.0),
             "artworkUri" to null,
             "dateAdded" to dateAddedSeconds?.takeIf { it > 0L }?.times(1000L)
           )
         )
-        albumIdsByAsset.add(albumId)
+        albumIdByAsset.add(albumId)
       }
 
       assets
     }
 
-    val artworkByAlbumId = queryAlbumArtwork(context, albumIdsByAsset.filterNotNull().toSet())
+    // Only artwork files that already exist are reported during the scan. Missing
+    // artwork is fetched later through getAlbumArtwork, so a large library does not
+    // block the home screen while thumbnails are decoded and encoded.
+    val cachedArtwork = readCachedArtwork(context, albumIdByAsset.filterNotNull().toSet())
     assets.forEachIndexed { index, asset ->
-      asset["artworkUri"] = albumIdsByAsset[index]?.let { artworkByAlbumId[it] }
+      asset["artworkUri"] = albumIdByAsset[index]?.let { cachedArtwork[it] }
     }
 
     return assets
   }
 
-  @Suppress("DEPRECATION")
-  private fun queryAlbumArtwork(context: Context, albumIds: Set<Long>): Map<Long, String> {
+  private fun artworkFile(context: Context, albumId: Long): File =
+    File(context.cacheDir, "$ARTWORK_FILE_PREFIX$albumId")
+
+  private fun readCachedArtwork(context: Context, albumIds: Set<Long>): Map<Long, String> {
+    val artworkByAlbumId = mutableMapOf<Long, String>()
+    for (albumId in albumIds) {
+      val artworkFile = artworkFile(context, albumId)
+      if (artworkFile.isFile && artworkFile.length() > 0L && artworkFile.canRead()) {
+        artworkByAlbumId[albumId] = Uri.fromFile(artworkFile).toString()
+      }
+    }
+    return artworkByAlbumId
+  }
+
+  private fun queryAlbumArtwork(context: Context, albumIds: Set<Long>): Map<String, String> {
     if (albumIds.isEmpty()) {
       return emptyMap()
     }
 
-    val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-      MediaStore.Audio.Albums.getContentUri(MediaStore.VOLUME_EXTERNAL)
-    } else {
-      MediaStore.Audio.Albums.EXTERNAL_CONTENT_URI
-    }
-    val projection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-      arrayOf(MediaStore.Audio.Albums._ID)
-    } else {
-      arrayOf(MediaStore.Audio.Albums._ID, MediaStore.Audio.Albums.ALBUM_ART)
-    }
-    val cursor = context.contentResolver.query(collection, projection, null, null, null)
-    if (cursor == null) {
-      Log.w(LOG_TAG, "MediaStore did not return album artwork metadata; continuing without artwork.")
-      return emptyMap()
+    val artworkByAlbumId = readCachedArtwork(context, albumIds).toMutableMap()
+    val missingAlbumIds = albumIds.filter { it !in artworkByAlbumId }
+    if (missingAlbumIds.isEmpty()) {
+      return artworkByAlbumId.mapKeys { it.key.toString() }
     }
 
-    return cursor.use { result ->
-      val idColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Albums._ID)
-      val artworkColumn = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-        result.getColumnIndexOrThrow(MediaStore.Audio.Albums.ALBUM_ART)
-      } else {
-        -1
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      loadThumbnailArtwork(context, missingAlbumIds, artworkByAlbumId)
+    } else {
+      readLegacyAlbumArtwork(context, missingAlbumIds, artworkByAlbumId)
+    }
+
+    return artworkByAlbumId.mapKeys { it.key.toString() }
+  }
+
+  private fun loadThumbnailArtwork(
+    context: Context,
+    albumIds: List<Long>,
+    artworkByAlbumId: MutableMap<Long, String>
+  ) {
+    val collection = MediaStore.Audio.Albums.getContentUri(MediaStore.VOLUME_EXTERNAL)
+    for (albumId in albumIds) {
+      val albumUri = ContentUris.withAppendedId(collection, albumId)
+      try {
+        val bitmap = context.contentResolver.loadThumbnail(
+          albumUri,
+          Size(ARTWORK_SIZE, ARTWORK_SIZE),
+          null
+        )
+        try {
+          artworkByAlbumId[albumId] = saveBitmapArtwork(context, albumId, bitmap)
+        } finally {
+          bitmap.recycle()
+        }
+      } catch (error: FileNotFoundException) {
+        // The album has no embedded artwork; nothing to cache.
+      } catch (error: IOException) {
+        Log.w(LOG_TAG, "Could not write artwork for album $albumId.", error)
+      } catch (error: SecurityException) {
+        Log.w(LOG_TAG, "Could not read artwork for album $albumId.", error)
+      } catch (error: Exception) {
+        Log.w(LOG_TAG, "Could not load artwork for album $albumId.", error)
       }
-      val artworkByAlbumId = mutableMapOf<Long, String>()
-      var missingArtworkCount = 0
-      var unreadableArtworkCount = 0
+    }
+  }
+
+  @Suppress("DEPRECATION")
+  private fun readLegacyAlbumArtwork(
+    context: Context,
+    albumIds: List<Long>,
+    artworkByAlbumId: MutableMap<Long, String>
+  ) {
+    val collection = MediaStore.Audio.Albums.EXTERNAL_CONTENT_URI
+    val selection = "${MediaStore.Audio.Albums._ID} IN (${albumIds.joinToString(",") { "?" }})"
+    val selectionArgs = albumIds.map { it.toString() }.toTypedArray()
+    val cursor = context.contentResolver.query(
+      collection,
+      arrayOf(MediaStore.Audio.Albums._ID, MediaStore.Audio.Albums.ALBUM_ART),
+      selection,
+      selectionArgs,
+      null
+    )
+
+    if (cursor == null) {
+      Log.w(LOG_TAG, "MediaStore did not return album artwork metadata; continuing without artwork.")
+      return
+    }
+
+    cursor.use { result ->
+      val idColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Albums._ID)
+      val artworkColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Albums.ALBUM_ART)
 
       while (result.moveToNext()) {
         val albumId = result.getLong(idColumn)
-        if (albumId !in albumIds) {
+        val artworkPath = if (result.isNull(artworkColumn)) null else result.getString(artworkColumn)
+        if (artworkPath == null) {
           continue
         }
 
-        val artworkFile = File(context.cacheDir, "melody-album-art-$albumId")
-        if (!artworkFile.isFile || artworkFile.length() == 0L) {
-          try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-              val albumUri = ContentUris.withAppendedId(collection, albumId)
-              val bitmap = context.contentResolver.loadThumbnail(albumUri, Size(512, 512), null)
-              try {
-                FileOutputStream(artworkFile).use { output ->
-                  if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, output)) {
-                    throw IOException("Could not encode album artwork.")
-                  }
-                }
-              } finally {
-                bitmap.recycle()
-              }
-            } else {
-              val artworkPath = if (result.isNull(artworkColumn)) {
-                null
-              } else {
-                result.getString(artworkColumn)
-              }
-              if (artworkPath == null) {
-                missingArtworkCount += 1
-                continue
-              }
+        val sourceFile = File(artworkPath)
+        if (!sourceFile.isFile || !sourceFile.canRead()) {
+          continue
+        }
 
-              val sourceFile = File(artworkPath)
-              if (!sourceFile.isFile || !sourceFile.canRead()) {
-                missingArtworkCount += 1
-                continue
-              }
-              sourceFile.inputStream().use { input ->
-                FileOutputStream(artworkFile).use { output -> input.copyTo(output) }
-              }
-            }
-          } catch (error: FileNotFoundException) {
-            artworkFile.delete()
-            missingArtworkCount += 1
-            continue
-          } catch (error: IOException) {
-            artworkFile.delete()
-            unreadableArtworkCount += 1
-            continue
-          } catch (error: SecurityException) {
-            artworkFile.delete()
-            unreadableArtworkCount += 1
-            continue
+        val artworkFile = artworkFile(context, albumId)
+        try {
+          sourceFile.inputStream().use { input ->
+            FileOutputStream(artworkFile).use { output -> input.copyTo(output) }
           }
-        }
-
-        if (artworkFile.isFile && artworkFile.length() > 0L && artworkFile.canRead()) {
           artworkByAlbumId[albumId] = Uri.fromFile(artworkFile).toString()
-        } else {
+        } catch (error: IOException) {
           artworkFile.delete()
-          unreadableArtworkCount += 1
+          Log.w(LOG_TAG, "Could not write artwork for album $albumId.", error)
+        } catch (error: SecurityException) {
+          artworkFile.delete()
+          Log.w(LOG_TAG, "Could not read artwork for album $albumId.", error)
         }
       }
-
-      if (missingArtworkCount > 0) {
-        Log.i(LOG_TAG, "No album artwork was available for $missingArtworkCount album(s).")
-      }
-      if (unreadableArtworkCount > 0) {
-        Log.w(LOG_TAG, "Could not read artwork for $unreadableArtworkCount album(s).")
-      }
-
-      artworkByAlbumId
     }
+  }
+
+  private fun saveBitmapArtwork(context: Context, albumId: Long, bitmap: Bitmap): String {
+    val artworkFile = artworkFile(context, albumId)
+    try {
+      FileOutputStream(artworkFile).use { output ->
+        if (!bitmap.compress(Bitmap.CompressFormat.JPEG, ARTWORK_QUALITY, output)) {
+          throw IOException("Could not encode album artwork.")
+        }
+      }
+    } catch (error: Exception) {
+      artworkFile.delete()
+      throw error
+    }
+
+    if (!artworkFile.isFile || artworkFile.length() == 0L) {
+      artworkFile.delete()
+      throw IOException("Album artwork was not written.")
+    }
+
+    return Uri.fromFile(artworkFile).toString()
   }
 }

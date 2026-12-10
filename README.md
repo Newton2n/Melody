@@ -95,12 +95,12 @@ The profiles are defined in `eas.json`: development and preview output APKs; pro
 - Reusable artwork, song-row, empty-state, bottom-sheet, and playback-control components.
 - Typed song metadata and duration formatting.
 - Android audio permission flow, MediaStore-backed audio discovery, and manual refresh.
-- Android MediaStore `TITLE`, `ARTIST`, `ALBUM`, `DATE_ADDED`, and actual album thumbnails copied into app cache for screen and native media-session access.
+- Android MediaStore `TITLE`, `ARTIST`, `ALBUM`, `ALBUM_ID`, `DATE_ADDED`, and actual album thumbnails. The metadata scan stays fast by reporting only artwork that is already cached; the UI extracts missing covers lazily in small batches and keeps real artwork for screen and native media-session use.
 - Fixed Songs header, searchable/sortable FlatList, shuffle-all playback queue, and an elevated persistent mini-player with progress and next-track controls.
 - Expo Audio playback queue, play/pause, previous/next, seek, progress, queue shuffle/repeat, and Android media controls.
-- Android notification permission is requested when a queue is first started; denial leaves playback usable and is surfaced on the Player screen.
+- Android notification permission is requested once per app session when a queue is first started; denial leaves playback usable and is surfaced on the Player screen.
 - Media library results are cached in memory until explicit refresh; sort/search and route changes do not rescan MediaStore.
-- Playback state is mirrored from the native audio playlist; progress updates do not rerender the song library, and the queue/player persist across route changes.
+- Playback state is mirrored from the native audio playlist. Actions, library/current-song state, queue state, and 500 ms progress updates use separate contexts, so progress ticks only rerender the progress indicators while the queue/player persist across route changes.
 
 ## Planned features
 

@@ -9,15 +9,16 @@ import {
   Repeat2,
   Shuffle,
 } from 'lucide-react-native';
-import { useState } from 'react';
+import { memo, useCallback, useState } from 'react';
 import {
+  FlatList,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
   useWindowDimensions,
   type LayoutChangeEvent,
+  type ListRenderItemInfo,
   type NativeSyntheticEvent,
   type NativeTouchEvent,
 } from 'react-native';
@@ -28,33 +29,169 @@ import { AlbumArtwork } from '@/components/music/album-artwork';
 import { PlaybackControls } from '@/components/player/playback-controls';
 import { Colors } from '@/constants/colors';
 import { Layout, Radius, Spacing, Typography } from '@/constants/config';
-import { usePlayback } from '@/hooks/usePlayback';
+import {
+  usePlaybackActions,
+  usePlaybackLibrary,
+  usePlaybackProgress,
+  usePlaybackQueue,
+} from '@/hooks/usePlayback';
+import type { Song } from '@/types/music';
 import { formatDuration } from '@/utils/format-duration';
+
+interface PlayerProgressProps {
+  disabled: boolean;
+}
+
+const PlayerProgress = memo(function PlayerProgress({ disabled }: PlayerProgressProps) {
+  const { currentSong, status } = usePlaybackLibrary();
+  const { duration, position } = usePlaybackProgress();
+  const { seekTo } = usePlaybackActions();
+  const [progressWidth, setProgressWidth] = useState(0);
+  const totalDuration = duration || currentSong?.duration || 0;
+  const progress = totalDuration > 0 ? Math.min(position / totalDuration, 1) : 0;
+  const seekDisabled = disabled || status !== 'ready' || totalDuration <= 0;
+
+  const updateProgressWidth = (event: LayoutChangeEvent) => {
+    setProgressWidth(event.nativeEvent.layout.width);
+  };
+
+  const seekFromTouch = (event: NativeSyntheticEvent<NativeTouchEvent>) => {
+    if (totalDuration > 0 && progressWidth > 0) {
+      const ratio = Math.max(0, Math.min(event.nativeEvent.locationX / progressWidth, 1));
+      void seekTo(ratio * totalDuration);
+    }
+  };
+
+  return (
+    <View style={styles.progressSection}>
+      <Pressable
+        accessibilityLabel="Seek through current song"
+        accessibilityRole="adjustable"
+        accessibilityValue={{
+          min: 0,
+          max: Math.round(totalDuration),
+          now: Math.round(Math.min(position, totalDuration)),
+        }}
+        disabled={seekDisabled}
+        onLayout={updateProgressWidth}
+        onPress={seekFromTouch}
+        style={styles.progressTouchArea}>
+        <View style={styles.progressTrack}>
+          <View style={[styles.progressFill, { width: `${progress * 100}%` }]} />
+          {progress > 0 ? (
+            <View
+              pointerEvents="none"
+              style={[styles.progressThumb, { left: `${progress * 100}%` }]}
+            />
+          ) : null}
+        </View>
+      </Pressable>
+      <View style={styles.timeLabels}>
+        <Text style={styles.time}>{formatDuration(position)}</Text>
+        <Text style={styles.time}>{formatDuration(totalDuration > 0 ? totalDuration : null)}</Text>
+      </View>
+    </View>
+  );
+});
+
+interface QueueListProps {
+  isPlaying: boolean;
+  onSelect: (index: number) => void;
+  queue: Song[];
+  queueIndex: number | null;
+}
+
+const QueueList = memo(function QueueList({
+  isPlaying,
+  onSelect,
+  queue,
+  queueIndex,
+}: QueueListProps) {
+  const renderQueueItem = useCallback(
+    ({ item, index }: ListRenderItemInfo<Song>) => {
+      const current = queueIndex === index;
+
+      return (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => onSelect(index)}
+          style={({ pressed }) => [
+            styles.queueItem,
+            current && styles.currentQueueItem,
+            pressed && styles.pressed,
+          ]}>
+          <AlbumArtwork
+            accessibilityLabel={`${item.title} artwork`}
+            albumId={item.albumId}
+            size={40}
+            uri={item.artworkUri}
+          />
+          <View style={styles.queueItemDetails}>
+            <Text
+              numberOfLines={1}
+              style={[styles.queueTitle, current && styles.currentQueueText]}>
+              {item.title}
+            </Text>
+            <Text numberOfLines={1} style={styles.queueArtist}>
+              {item.artist ?? 'Unknown artist'}
+            </Text>
+          </View>
+          {current && isPlaying ? (
+            <AudioLines color={Colors.accent} size={16} strokeWidth={2} />
+          ) : null}
+        </Pressable>
+      );
+    },
+    [isPlaying, onSelect, queueIndex],
+  );
+
+  return (
+    <FlatList
+      contentContainerStyle={styles.queueContent}
+      data={queue}
+      initialNumToRender={12}
+      keyExtractor={(song, index) => `${song.id}-${index}`}
+      maxToRenderPerBatch={10}
+      renderItem={renderQueueItem}
+      showsVerticalScrollIndicator={false}
+      style={styles.queueScroll}
+      updateCellsBatchingPeriod={50}
+      windowSize={7}
+    />
+  );
+});
 
 export default function PlayerScreen() {
   const { width, height } = useWindowDimensions();
-  const [progressWidth, setProgressWidth] = useState(0);
+  const { currentSong, error, isPlaying, notificationWarning, repeatMode, status } =
+    usePlaybackLibrary();
+  const { queue, queueIndex, isShuffled } = usePlaybackQueue();
+  const {
+    playQueue,
+    skipToNext,
+    skipToPrevious,
+    togglePlayback,
+    toggleRepeatMode,
+    toggleShuffle,
+  } = usePlaybackActions();
   const [artworkAreaHeight, setArtworkAreaHeight] = useState(0);
   const [isFavorite, setIsFavorite] = useState(false);
   const [optionsVisible, setOptionsVisible] = useState(false);
   const [queueVisible, setQueueVisible] = useState(false);
-  const playback = usePlayback();
   const maxArtworkSize = Math.min(width - Spacing.xl * 2, 340);
   const artworkSize = Math.max(
     0,
     Math.min(maxArtworkSize, artworkAreaHeight > 0 ? artworkAreaHeight : height * 0.3),
   );
-  const duration = playback.duration || playback.currentSong?.duration || 0;
-  const progress = duration > 0 ? Math.min(playback.position / duration, 1) : 0;
-  const disabled = playback.status !== 'ready' || playback.currentSong === null;
+  const disabled = status !== 'ready' || currentSong === null;
   const statusMessage =
-    playback.error ??
-    playback.notificationWarning ??
-    (playback.status === 'initializing'
+    error ??
+    notificationWarning ??
+    (status === 'initializing'
       ? 'Preparing audio player…'
-      : playback.status === 'unsupported'
+      : status === 'unsupported'
         ? 'Playback is available in the Android app.'
-        : playback.status === 'error'
+        : status === 'error'
           ? 'The audio player could not be started.'
           : '');
 
@@ -66,24 +203,23 @@ export default function PlayerScreen() {
     }
   };
 
-  const updateProgressWidth = (event: LayoutChangeEvent) => {
-    setProgressWidth(event.nativeEvent.layout.width);
-  };
-
-  const updateArtworkArea = (event: LayoutChangeEvent) => {
+  const updateArtworkArea = useCallback((event: LayoutChangeEvent) => {
     const nextHeight = Math.floor(event.nativeEvent.layout.height);
     setArtworkAreaHeight((current) => (Math.abs(current - nextHeight) > 1 ? nextHeight : current));
-  };
+  }, []);
 
-  const seekFromTouch = (event: NativeSyntheticEvent<NativeTouchEvent>) => {
-    if (duration > 0 && progressWidth > 0) {
-      const ratio = Math.max(0, Math.min(event.nativeEvent.locationX / progressWidth, 1));
-      void playback.seekTo(ratio * duration);
-    }
-  };
+  const selectQueueItem = useCallback(
+    (index: number) => {
+      if (!queue[index]) {
+        return;
+      }
+      void playQueue(queue, index);
+      setQueueVisible(false);
+    },
+    [playQueue, queue],
+  );
 
-  const repeatLabel =
-    playback.repeatMode === 'none' ? 'Off' : playback.repeatMode === 'all' ? 'All' : 'One';
+  const repeatLabel = repeatMode === 'none' ? 'Off' : repeatMode === 'all' ? 'All' : 'One';
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
@@ -98,7 +234,7 @@ export default function PlayerScreen() {
             <ChevronDown color={Colors.text} size={24} strokeWidth={2} />
           </Pressable>
           <View style={styles.headerLabel}>
-            <View style={[styles.statusDot, playback.isPlaying && styles.statusDotActive]} />
+            <View style={[styles.statusDot, isPlaying && styles.statusDotActive]} />
             <Text style={styles.headerTitle}>NOW PLAYING</Text>
           </View>
           <Pressable
@@ -114,10 +250,11 @@ export default function PlayerScreen() {
         <View style={styles.playerContent}>
           <View onLayout={updateArtworkArea} style={styles.artworkArea}>
             <AlbumArtwork
-              accessibilityLabel={playback.currentSong?.title ?? 'Album artwork placeholder'}
+              accessibilityLabel={currentSong?.title ?? 'Album artwork placeholder'}
+              albumId={currentSong?.albumId}
               size={artworkSize}
               style={styles.artwork}
-              uri={playback.currentSong?.artworkUri}
+              uri={currentSong?.artworkUri}
             />
           </View>
 
@@ -125,10 +262,10 @@ export default function PlayerScreen() {
             <View style={styles.titleRow}>
               <View style={styles.titleBlock}>
                 <Text numberOfLines={1} style={styles.trackTitle}>
-                  {playback.currentSong?.title ?? 'Nothing playing'}
+                  {currentSong?.title ?? 'Nothing playing'}
                 </Text>
                 <Text numberOfLines={1} style={styles.artist}>
-                  {playback.currentSong?.artist ?? 'Choose a song from your library'}
+                  {currentSong?.artist ?? 'Choose a song from your library'}
                 </Text>
               </View>
               <Pressable
@@ -151,72 +288,45 @@ export default function PlayerScreen() {
                 />
               </Pressable>
             </View>
-            {playback.currentSong?.album ? (
+            {currentSong?.album ? (
               <View style={styles.albumRow}>
                 <Disc3 color={Colors.muted} size={12} strokeWidth={2} />
                 <Text numberOfLines={1} style={styles.album}>
-                  {playback.currentSong.album}
+                  {currentSong.album}
                 </Text>
               </View>
             ) : null}
           </View>
 
-          <View style={styles.progressSection}>
-            <Pressable
-              accessibilityLabel="Seek through current song"
-              accessibilityRole="adjustable"
-              accessibilityValue={{
-                min: 0,
-                max: Math.round(duration),
-                now: Math.round(Math.min(playback.position, duration)),
-              }}
-              disabled={disabled || duration <= 0}
-              onLayout={updateProgressWidth}
-              onPress={seekFromTouch}
-              style={styles.progressTouchArea}>
-              <View style={styles.progressTrack}>
-                <View style={[styles.progressFill, { width: `${progress * 100}%` }]} />
-                {progress > 0 ? (
-                  <View
-                    pointerEvents="none"
-                    style={[styles.progressThumb, { left: `${progress * 100}%` }]}
-                  />
-                ) : null}
-              </View>
-            </Pressable>
-            <View style={styles.timeLabels}>
-              <Text style={styles.time}>{formatDuration(playback.position)}</Text>
-              <Text style={styles.time}>{formatDuration(duration > 0 ? duration : null)}</Text>
-            </View>
-          </View>
+          <PlayerProgress disabled={disabled} />
 
           <PlaybackControls
             disabled={disabled}
-            isPlaying={playback.isPlaying}
-            isShuffled={playback.isShuffled}
-            onNext={() => void playback.skipToNext()}
-            onPlayPause={() => void playback.togglePlayback()}
-            onPrevious={() => void playback.skipToPrevious()}
-            onRepeat={() => void playback.toggleRepeatMode()}
-            onShuffle={() => void playback.toggleShuffle()}
-            repeatMode={playback.repeatMode}
-            shuffleDisabled={disabled || playback.queue.length < 2}
+            isPlaying={isPlaying}
+            isShuffled={isShuffled}
+            onNext={() => void skipToNext()}
+            onPlayPause={() => void togglePlayback()}
+            onPrevious={() => void skipToPrevious()}
+            onRepeat={() => void toggleRepeatMode()}
+            onShuffle={() => void toggleShuffle()}
+            repeatMode={repeatMode}
+            shuffleDisabled={disabled || queue.length < 2}
           />
 
           <View style={styles.footer}>
             <Text numberOfLines={1} style={styles.queueSummary}>
-              {playback.queueIndex === null
+              {queueIndex === null
                 ? 'Your music, on this device'
-                : `Track ${playback.queueIndex + 1} of ${playback.queue.length}`}
+                : `Track ${queueIndex + 1} of ${queue.length}`}
             </Text>
             <Pressable
-              accessibilityLabel={`Open queue, ${playback.queue.length} tracks`}
+              accessibilityLabel={`Open queue, ${queue.length} tracks`}
               accessibilityRole="button"
-              disabled={playback.queue.length === 0}
+              disabled={queue.length === 0}
               onPress={() => setQueueVisible(true)}
               style={({ pressed }) => [
                 styles.queueButton,
-                playback.queue.length === 0 && styles.disabledControl,
+                queue.length === 0 && styles.disabledControl,
                 pressed && styles.pressed,
               ]}>
               <ListMusic color={Colors.text} size={20} strokeWidth={2} />
@@ -237,35 +347,35 @@ export default function PlayerScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityState={{
-              disabled: disabled || playback.queue.length < 2,
-              selected: playback.isShuffled,
+              disabled: disabled || queue.length < 2,
+              selected: isShuffled,
             }}
-            disabled={disabled || playback.queue.length < 2}
+            disabled={disabled || queue.length < 2}
             onPress={() => {
-              void playback.toggleShuffle();
+              void toggleShuffle();
               setOptionsVisible(false);
             }}
             style={({ pressed }) => [
               styles.optionRow,
-              (disabled || playback.queue.length < 2) && styles.disabledControl,
+              (disabled || queue.length < 2) && styles.disabledControl,
               pressed && styles.pressed,
             ]}>
             <Shuffle
-              color={playback.isShuffled ? Colors.accent : Colors.secondary}
+              color={isShuffled ? Colors.accent : Colors.secondary}
               size={20}
               strokeWidth={2}
             />
             <Text style={styles.optionText}>Shuffle</Text>
-            <Text style={[styles.optionState, playback.isShuffled && styles.optionStateActive]}>
-              {playback.isShuffled ? 'On' : 'Off'}
+            <Text style={[styles.optionState, isShuffled && styles.optionStateActive]}>
+              {isShuffled ? 'On' : 'Off'}
             </Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{ disabled, selected: playback.repeatMode !== 'none' }}
+            accessibilityState={{ disabled, selected: repeatMode !== 'none' }}
             disabled={disabled}
             onPress={() => {
-              void playback.toggleRepeatMode();
+              void toggleRepeatMode();
               setOptionsVisible(false);
             }}
             style={({ pressed }) => [
@@ -274,16 +384,12 @@ export default function PlayerScreen() {
               pressed && styles.pressed,
             ]}>
             <Repeat2
-              color={playback.repeatMode === 'none' ? Colors.secondary : Colors.accent}
+              color={repeatMode === 'none' ? Colors.secondary : Colors.accent}
               size={20}
               strokeWidth={2}
             />
             <Text style={styles.optionText}>Repeat</Text>
-            <Text
-              style={[
-                styles.optionState,
-                playback.repeatMode !== 'none' && styles.optionStateActive,
-              ]}>
+            <Text style={[styles.optionState, repeatMode !== 'none' && styles.optionStateActive]}>
               {repeatLabel}
             </Text>
           </Pressable>
@@ -294,50 +400,17 @@ export default function PlayerScreen() {
         closeLabel="Close playback queue"
         maxHeight="72%"
         onClose={() => setQueueVisible(false)}
-        subtitle={`${playback.queue.length} ${playback.queue.length === 1 ? 'track' : 'tracks'}`}
+        subtitle={`${queue.length} ${queue.length === 1 ? 'track' : 'tracks'}`}
         title="Up next"
         visible={queueVisible}>
-        <ScrollView
-          contentContainerStyle={styles.queueContent}
-          showsVerticalScrollIndicator={false}
-          style={styles.queueScroll}>
-          {playback.queue.map((song, index) => {
-            const current = playback.queueIndex === index;
-            return (
-              <Pressable
-                accessibilityRole="button"
-                key={`${song.id}-${index}`}
-                onPress={() => {
-                  void playback.playQueue(playback.queue, index);
-                  setQueueVisible(false);
-                }}
-                style={({ pressed }) => [
-                  styles.queueItem,
-                  current && styles.currentQueueItem,
-                  pressed && styles.pressed,
-                ]}>
-                <AlbumArtwork
-                  accessibilityLabel={`${song.title} artwork`}
-                  size={40}
-                  uri={song.artworkUri}
-                />
-                <View style={styles.queueItemDetails}>
-                  <Text
-                    numberOfLines={1}
-                    style={[styles.queueTitle, current && styles.currentQueueText]}>
-                    {song.title}
-                  </Text>
-                  <Text numberOfLines={1} style={styles.queueArtist}>
-                    {song.artist ?? 'Unknown artist'}
-                  </Text>
-                </View>
-                {current && playback.isPlaying ? (
-                  <AudioLines color={Colors.accent} size={16} strokeWidth={2} />
-                ) : null}
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+        {queueVisible ? (
+          <QueueList
+            isPlaying={isPlaying}
+            onSelect={selectQueueItem}
+            queue={queue}
+            queueIndex={queueIndex}
+          />
+        ) : null}
       </BottomSheet>
     </SafeAreaView>
   );

@@ -15,7 +15,7 @@ export function EmptyLibraryState({ title, message }: EmptyLibraryStateProps) {
       <View style={styles.logoFrame}>
         <Image
           contentFit="contain"
-          source={require('@/assets/images/melody-icon.png')}
+          source={require('@/assets/images/melody-mark.png')}
           style={styles.logo}
         />
       </View>
