@@ -1,57 +1,46 @@
-# Welcome to your Expo app 👋
+# Melody
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Melody is a lightweight, Android-first music player for audio stored locally on the device. It is designed to work offline, without accounts, ads, or a backend.
 
-## Get started
+## Technology stack
 
-1. Install dependencies
+- React Native and Expo SDK 58
+- TypeScript and Expo Router
+- React Native `StyleSheet`
+- Lucide React Native icons
+- Expo Media Library for Android audio discovery
+- React Native Track Player 4.1.2 for native audio playback and media controls
 
-   ```bash
-   npm install
-   ```
+## Installation
 
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```sh
+npm install
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+## Development commands
 
-### Other setup steps
+```sh
+npm run start
+npm run android
+npm run web
+npm run lint
+npx tsc --noEmit
+```
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+Audio playback requires a native development build; Expo Go does not include React Native Track Player. Run `npx expo run:android` after installing the dependencies, or create a development build with EAS.
 
-## Learn more
+## Current implementation status
 
-To learn more about developing your project with Expo, look at the following resources:
+- Expo Router stack navigation with a home route and player route.
+- Dark-themed, responsive library and player UI foundations.
+- Reusable artwork, song-row, empty-state, and playback-control components.
+- Typed song metadata and duration formatting.
+- Android audio permission flow, MediaStore-backed audio discovery, and manual refresh.
+- Native playback queue, play/pause, previous/next, seek, progress, and Android media controls.
+- The Media Library API provides filenames, durations, and creation times; it does not expose embedded artist, album, or cover-art tags, so those remain empty when unavailable.
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+## Planned features
 
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
-# Melody
+1. Validate audio discovery and playback on Android devices across supported OS versions.
+2. Verify lock-screen, notification, Bluetooth/headset, and interruption behavior on physical hardware.
+3. If full embedded tags and artwork are required, add a compatible Android MediaStore metadata reader without broad file-system scanning.
