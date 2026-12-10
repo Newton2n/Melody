@@ -3,30 +3,43 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Colors } from '@/constants/colors';
 import { Spacing } from '@/constants/config';
+import type { RepeatMode } from '@/types/playback';
 
 interface PlaybackControlsProps {
   disabled: boolean;
+  shuffleDisabled: boolean;
   isPlaying: boolean;
+  isShuffled: boolean;
+  repeatMode: RepeatMode;
   onPlayPause: () => void;
   onPrevious: () => void;
   onNext: () => void;
+  onShuffle: () => void;
+  onRepeat: () => void;
 }
 
 export function PlaybackControls({
   disabled,
+  shuffleDisabled,
   isPlaying,
+  isShuffled,
+  repeatMode,
   onPlayPause,
   onPrevious,
   onNext,
+  onShuffle,
+  onRepeat,
 }: PlaybackControlsProps) {
   return (
     <View style={styles.container}>
       <Pressable
-        accessibilityLabel="Shuffle unavailable"
-        accessibilityState={{ disabled: true }}
-        disabled
+        accessibilityLabel={isShuffled ? 'Turn shuffle off' : 'Turn shuffle on'}
+        accessibilityRole="button"
+        accessibilityState={{ disabled: shuffleDisabled, selected: isShuffled }}
+        disabled={shuffleDisabled}
+        onPress={onShuffle}
         style={styles.secondaryControl}>
-        <Shuffle color={Colors.muted} size={20} />
+        <Shuffle color={isShuffled ? Colors.accent : Colors.secondary} size={20} />
       </Pressable>
       <Pressable
         accessibilityLabel="Previous track"
@@ -57,11 +70,19 @@ export function PlaybackControls({
         <SkipForward color={Colors.secondary} size={25} fill={Colors.secondary} />
       </Pressable>
       <Pressable
-        accessibilityLabel="Repeat unavailable"
-        accessibilityState={{ disabled: true }}
-        disabled
+        accessibilityLabel={
+          repeatMode === 'none'
+            ? 'Repeat off'
+            : repeatMode === 'all'
+              ? 'Repeat all tracks'
+              : 'Repeat current track'
+        }
+        accessibilityRole="button"
+        accessibilityState={{ disabled, selected: repeatMode !== 'none' }}
+        disabled={disabled}
+        onPress={onRepeat}
         style={styles.secondaryControl}>
-        <Repeat2 color={Colors.muted} size={20} />
+        <Repeat2 color={repeatMode === 'none' ? Colors.secondary : Colors.accent} size={20} />
       </Pressable>
     </View>
   );

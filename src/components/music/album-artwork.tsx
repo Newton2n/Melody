@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Image } from 'expo-image';
 import { Music2 } from 'lucide-react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
@@ -18,15 +19,26 @@ export function AlbumArtwork({
   uri,
   style,
 }: AlbumArtworkProps) {
+  const [failedUri, setFailedUri] = useState<string | null>(null);
+  const displayedUri = uri && uri !== failedUri ? uri : null;
+
   return (
     <View
       accessibilityLabel={accessibilityLabel}
-      style={[styles.artwork, { width: size, height: size }, style, !uri && styles.placeholder]}>
-      {uri ? (
+      style={[
+        styles.artwork,
+        { width: size, height: size },
+        style,
+        !displayedUri && styles.placeholder,
+      ]}>
+      {displayedUri ? (
         <Image
           accessibilityLabel={accessibilityLabel}
+          cachePolicy="disk"
           contentFit="cover"
-          source={{ uri }}
+          onError={() => setFailedUri(displayedUri)}
+          recyclingKey={displayedUri}
+          source={{ uri: displayedUri }}
           style={StyleSheet.absoluteFill}
         />
       ) : (

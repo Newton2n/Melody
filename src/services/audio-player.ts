@@ -4,12 +4,14 @@ import {
   setAudioModeAsync,
   type AudioMetadata,
   type AudioPlaylist,
+  type AudioPlaylistLoopMode,
   type AudioPlaylistStatus,
 } from 'expo-audio';
 import { Platform } from 'react-native';
 
 import type { PlaybackSnapshot } from '@/types/playback';
 import type { Song } from '@/types/music';
+import { shuffleSongs } from '@/utils/shuffle-songs';
 
 const lockScreenOptions = {
   showNextTrack: true,
@@ -18,6 +20,9 @@ const lockScreenOptions = {
 
 let playlist: AudioPlaylist | null = null;
 let queue: Song[] = [];
+let unshuffledQueue: Song[] = [];
+let isShuffled = false;
+let repeatMode: AudioPlaylistLoopMode = 'none';
 let initialization: Promise<void> | null = null;
 const playbackListeners = new Set<{
   onChange: () => void;
@@ -90,7 +95,7 @@ function createPlaylist(songs: Song[]): AudioPlaylist {
   const player = createAudioPlaylist({
     sources: songs.map((song) => ({ uri: song.uri, name: song.title })),
     updateInterval: 500,
-    loop: 'none',
+    loop: repeatMode,
   });
 
   playlist = player;
@@ -145,6 +150,8 @@ export async function getPlaybackSnapshot(): Promise<PlaybackSnapshot> {
       position: 0,
       duration: 0,
       buffered: 0,
+      isShuffled,
+      repeatMode,
     };
   }
 
@@ -169,6 +176,8 @@ export async function getPlaybackSnapshot(): Promise<PlaybackSnapshot> {
     position: status.currentTime,
     duration: status.duration || (queueIndex === null ? 0 : (queue[queueIndex].duration ?? 0)),
     buffered: 0,
+    isShuffled,
+    repeatMode: playlist.loop,
   };
 }
 
@@ -214,6 +223,9 @@ export async function playQueue(songs: Song[], selectedIndex: number): Promise<v
     queue = uniqueSongs;
   }
 
+  queue = uniqueSongs;
+  unshuffledQueue = uniqueSongs;
+  isShuffled = false;
   player.skipTo(queueIndex);
   activateLockScreen(player);
   player.play();
@@ -278,7 +290,7 @@ export async function skipToNext(): Promise<void> {
     return;
   }
   const player = playlist;
-  if (player.currentIndex < queue.length - 1) {
+  if (repeatMode === 'all' || player.currentIndex < queue.length - 1) {
     player.next();
   }
 }
@@ -291,8 +303,53 @@ export async function skipToPrevious(): Promise<void> {
   const player = playlist;
   if (player.currentTime > 3 || player.currentIndex === 0) {
     await player.seekTo(0);
-  } else if (player.currentIndex > 0) {
+  } else if (player.currentIndex > 0 || repeatMode === 'all') {
     player.previous();
+  }
+}
+
+export async function toggleShuffle(): Promise<void> {
+  await initializePlayer();
+  if (!playlist || queue.length < 2) {
+    return;
+  }
+
+  const player = playlist;
+  const currentSong = queue[player.currentIndex];
+  if (!currentSong) {
+    throw new Error('The current song is unavailable in the playback queue.');
+  }
+
+  const wasPlaying = player.playing;
+  const currentTime = player.currentTime;
+  const nextQueue = isShuffled
+    ? unshuffledQueue
+    : shuffleSongs(queue, currentSong.id);
+  const nextIndex = nextQueue.findIndex((song) => song.id === currentSong.id);
+  if (nextIndex < 0 || nextQueue.length !== queue.length) {
+    throw new Error('The playback queue could not be reordered safely.');
+  }
+
+  if (!isShuffled) {
+    unshuffledQueue = queue;
+  }
+  updatePlaylistQueue(player, nextQueue);
+  isShuffled = !isShuffled;
+  player.skipTo(nextIndex);
+  await player.seekTo(currentTime);
+  activateLockScreen(player);
+  if (wasPlaying) {
+    player.play();
+  }
+}
+
+export async function toggleRepeatMode(): Promise<void> {
+  await initializePlayer();
+  const modes: AudioPlaylistLoopMode[] = ['none', 'all', 'single'];
+  const activeMode = playlist?.loop ?? repeatMode;
+  repeatMode = modes[(modes.indexOf(activeMode) + 1) % modes.length];
+  if (playlist) {
+    playlist.loop = repeatMode;
   }
 }
 

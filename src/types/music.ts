@@ -1,7 +1,7 @@
 export interface Song {
   id: string;
   uri: string;
-  filename: string;
+  filename: string | null;
   title: string;
   artist: string | null;
   album: string | null;

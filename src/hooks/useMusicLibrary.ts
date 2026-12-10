@@ -26,7 +26,7 @@ export function useMusicLibrary() {
     canAskAgain: true,
   });
 
-  const loadLibrary = useCallback(async (requestPermission = false) => {
+  const loadLibrary = useCallback(async (requestPermission = false, forceRefresh = false) => {
     if (Platform.OS !== 'android') {
       setLibrary((current) => ({ ...current, status: 'unsupported', error: null }));
       return;
@@ -42,13 +42,14 @@ export function useMusicLibrary() {
       if (!permission.granted) {
         setLibrary((current) => ({
           ...current,
+          songs: [],
           status: 'denied',
           canAskAgain: permission.canAskAgain,
         }));
         return;
       }
 
-      const songs = await getMusicLibrary();
+      const songs = await getMusicLibrary(forceRefresh);
       setLibrary({
         songs,
         status: 'ready',
@@ -59,6 +60,7 @@ export function useMusicLibrary() {
       if (error instanceof AudioLibraryPermissionError) {
         setLibrary((current) => ({
           ...current,
+          songs: [],
           status: 'denied',
           canAskAgain: error.canAskAgain,
         }));
@@ -67,6 +69,7 @@ export function useMusicLibrary() {
 
       setLibrary((current) => ({
         ...current,
+        songs: [],
         status: 'error',
         error: error instanceof Error ? error.message : 'The music library could not be loaded.',
       }));
@@ -79,7 +82,7 @@ export function useMusicLibrary() {
 
   return {
     ...library,
-    refresh: () => loadLibrary(false),
-    requestPermission: () => loadLibrary(true),
+    refresh: () => loadLibrary(false, true),
+    requestPermission: () => loadLibrary(true, true),
   };
 }

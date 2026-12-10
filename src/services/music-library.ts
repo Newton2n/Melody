@@ -19,6 +19,9 @@ export class AudioLibraryPermissionError extends Error {
   }
 }
 
+let cachedSongs: Song[] | null = null;
+let scanPromise: Promise<Song[]> | null = null;
+
 export async function getAudioLibraryPermission(): Promise<PermissionResponse> {
   return getPermissionsAsync(false, ['audio']);
 }
@@ -27,12 +30,7 @@ export async function requestAudioLibraryPermission(): Promise<PermissionRespons
   return requestPermissionsAsync(false, ['audio']);
 }
 
-export async function getMusicLibrary(): Promise<Song[]> {
-  const permission = await getAudioLibraryPermission();
-  if (!permission.granted) {
-    throw new AudioLibraryPermissionError(permission.canAskAgain);
-  }
-
+async function scanAudioAssets(): Promise<Song[]> {
   const songsById = new Map<string, Song>();
   const seenUris = new Set<string>();
   let skippedAssets = 0;
@@ -40,13 +38,17 @@ export async function getMusicLibrary(): Promise<Song[]> {
 
   for (const asset of assets) {
     const filename = normalizeTag(asset.filename);
-    if (!filename || !asset.id || !asset.uri) {
+    if (!asset.id || !asset.uri) {
       skippedAssets += 1;
       continue;
     }
 
     const title =
-      normalizeTag(asset.title) ?? (filename.replace(/\.[^.]+$/, '').trim() || filename);
+      normalizeTag(asset.title) ?? (filename?.replace(/\.[^.]+$/, '').trim() || null);
+    if (!title) {
+      skippedAssets += 1;
+      continue;
+    }
     const song: Song = {
       id: asset.id,
       uri: asset.uri,
@@ -72,4 +74,35 @@ export async function getMusicLibrary(): Promise<Song[]> {
   }
 
   return [...songsById.values()];
+}
+
+export async function getMusicLibrary(forceRefresh = false): Promise<Song[]> {
+  const permission = await getAudioLibraryPermission();
+  if (!permission.granted) {
+    throw new AudioLibraryPermissionError(permission.canAskAgain);
+  }
+
+  if (scanPromise) {
+    return scanPromise;
+  }
+  if (!forceRefresh && cachedSongs) {
+    return cachedSongs;
+  }
+
+  const pendingScan = scanAudioAssets();
+  scanPromise = pendingScan;
+  try {
+    const songs = await pendingScan;
+    cachedSongs = songs;
+    return songs;
+  } catch (error) {
+    if (forceRefresh) {
+      cachedSongs = null;
+    }
+    throw error;
+  } finally {
+    if (scanPromise === pendingScan) {
+      scanPromise = null;
+    }
+  }
 }

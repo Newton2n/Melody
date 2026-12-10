@@ -23,7 +23,9 @@ Melody is a lightweight, Android-first music player for audio stored on the user
 - Do not add a backend, database, authentication, ads, or unrelated features.
 - Keep one active native audio playlist independent of route mounts; mutate its queue in place.
 - Keep the native player authoritative and mirror its events in the root playback provider.
+- Cache MediaStore results in memory until an explicit refresh; sorting, searching, and navigation must not rescan the library.
 - Treat Android media permissions and native build requirements explicitly.
+- Rebuild and reinstall the Android app after changing the local MediaStore module; Expo Go cannot load it.
 - Use MediaStore `DATE_ADDED` for added-time sorting; never substitute file creation or modification times.
 - Pass only actual, available song tags and artwork to the Android media session; missing metadata stays nullable.
 

@@ -17,11 +17,24 @@ interface MediaStoreAudioNativeModule {
   getAudioAssets(): Promise<MediaStoreAudioAsset[]>;
 }
 
+function getNativeModule(): MediaStoreAudioNativeModule {
+  try {
+    return requireNativeModule<MediaStoreAudioNativeModule>('MediaStoreAudio');
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.includes('Cannot find native module') && message.includes('MediaStoreAudio')) {
+      throw new Error(
+        `${message}. MediaStoreAudio is compiled native code and is missing from this installed Android app. Expo Go and older app binaries cannot load it; rebuild and install with "npm run android". A JavaScript reload is not sufficient.`,
+      );
+    }
+    throw error;
+  }
+}
+
 export async function getMediaStoreAudioAssets(): Promise<MediaStoreAudioAsset[]> {
   if (Platform.OS !== 'android') {
     throw new Error('MediaStore audio discovery is available only on Android.');
   }
 
-  const module = requireNativeModule<MediaStoreAudioNativeModule>('MediaStoreAudio');
-  return module.getAudioAssets();
+  return getNativeModule().getAudioAssets();
 }

@@ -98,9 +98,14 @@ export default function PlayerScreen() {
           <PlaybackControls
             disabled={disabled}
             isPlaying={playback.isPlaying}
+            isShuffled={playback.isShuffled}
             onNext={() => void playback.skipToNext()}
             onPlayPause={() => void playback.togglePlayback()}
             onPrevious={() => void playback.skipToPrevious()}
+            onRepeat={() => void playback.toggleRepeatMode()}
+            onShuffle={() => void playback.toggleShuffle()}
+            repeatMode={playback.repeatMode}
+            shuffleDisabled={disabled || playback.queue.length < 2}
           />
 
           <Text

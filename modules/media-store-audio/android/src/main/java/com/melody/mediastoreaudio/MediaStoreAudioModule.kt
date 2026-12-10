@@ -2,15 +2,20 @@ package com.melody.mediastoreaudio
 
 import android.content.ContentUris
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
+import android.util.Size
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
+import java.io.FileNotFoundException
+import java.io.FileOutputStream
+import java.io.IOException
 
 private const val LOG_TAG = "MediaStoreAudioModule"
 
@@ -86,16 +91,18 @@ class MediaStoreAudioModule : Module() {
     }
   }
 
+  @Suppress("DEPRECATION")
   private fun queryAlbumArtwork(context: Context): Map<Long, String> {
     val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
       MediaStore.Audio.Albums.getContentUri(MediaStore.VOLUME_EXTERNAL)
     } else {
       MediaStore.Audio.Albums.EXTERNAL_CONTENT_URI
     }
-    val projection = arrayOf(
-      MediaStore.Audio.Albums._ID,
-      MediaStore.Audio.Albums.ALBUM_ART
-    )
+    val projection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      arrayOf(MediaStore.Audio.Albums._ID)
+    } else {
+      arrayOf(MediaStore.Audio.Albums._ID, MediaStore.Audio.Albums.ALBUM_ART)
+    }
     val cursor = context.contentResolver.query(collection, projection, null, null, null)
     if (cursor == null) {
       Log.w(LOG_TAG, "MediaStore did not return album artwork metadata; continuing without artwork.")
@@ -104,18 +111,80 @@ class MediaStoreAudioModule : Module() {
 
     return cursor.use { result ->
       val idColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Albums._ID)
-      val artworkColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Albums.ALBUM_ART)
+      val artworkColumn = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+        result.getColumnIndexOrThrow(MediaStore.Audio.Albums.ALBUM_ART)
+      } else {
+        -1
+      }
       val artworkByAlbumId = mutableMapOf<Long, String>()
+      var missingArtworkCount = 0
+      var unreadableArtworkCount = 0
 
       while (result.moveToNext()) {
-        if (result.isNull(artworkColumn)) {
-          continue
+        val albumId = result.getLong(idColumn)
+        val artworkFile = File(context.cacheDir, "melody-album-art-$albumId")
+        if (!artworkFile.isFile || artworkFile.length() == 0L) {
+          try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+              val albumUri = ContentUris.withAppendedId(collection, albumId)
+              val bitmap = context.contentResolver.loadThumbnail(albumUri, Size(512, 512), null)
+              try {
+                FileOutputStream(artworkFile).use { output ->
+                  if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, output)) {
+                    throw IOException("Could not encode album artwork.")
+                  }
+                }
+              } finally {
+                bitmap.recycle()
+              }
+            } else {
+              val artworkPath = if (result.isNull(artworkColumn)) {
+                null
+              } else {
+                result.getString(artworkColumn)
+              }
+              if (artworkPath == null) {
+                missingArtworkCount += 1
+                continue
+              }
+
+              val sourceFile = File(artworkPath)
+              if (!sourceFile.isFile || !sourceFile.canRead()) {
+                missingArtworkCount += 1
+                continue
+              }
+              sourceFile.inputStream().use { input ->
+                FileOutputStream(artworkFile).use { output -> input.copyTo(output) }
+              }
+            }
+          } catch (error: FileNotFoundException) {
+            artworkFile.delete()
+            missingArtworkCount += 1
+            continue
+          } catch (error: IOException) {
+            artworkFile.delete()
+            unreadableArtworkCount += 1
+            continue
+          } catch (error: SecurityException) {
+            artworkFile.delete()
+            unreadableArtworkCount += 1
+            continue
+          }
         }
 
-        val artworkFile = File(result.getString(artworkColumn))
-        if (artworkFile.isFile && artworkFile.canRead()) {
-          artworkByAlbumId[result.getLong(idColumn)] = Uri.fromFile(artworkFile).toString()
+        if (artworkFile.isFile && artworkFile.length() > 0L && artworkFile.canRead()) {
+          artworkByAlbumId[albumId] = Uri.fromFile(artworkFile).toString()
+        } else {
+          artworkFile.delete()
+          unreadableArtworkCount += 1
         }
+      }
+
+      if (missingArtworkCount > 0) {
+        Log.i(LOG_TAG, "No album artwork was available for $missingArtworkCount album(s).")
+      }
+      if (unreadableArtworkCount > 0) {
+        Log.w(LOG_TAG, "Could not read artwork for $unreadableArtworkCount album(s).")
       }
 
       artworkByAlbumId

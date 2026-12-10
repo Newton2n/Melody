@@ -20,7 +20,7 @@ import { SongRow } from '@/components/music/song-row';
 import { Colors } from '@/constants/colors';
 import { AppConfig, Spacing } from '@/constants/config';
 import { useMusicLibrary } from '@/hooks/useMusicLibrary';
-import { usePlayback } from '@/hooks/usePlayback';
+import { usePlaybackActions, usePlaybackLibrary } from '@/hooks/usePlayback';
 import { shuffleSongs } from '@/utils/shuffle-songs';
 import { SongSortOptions, sortSongs, type SongSortMode } from '@/utils/sort-songs';
 import type { Song } from '@/types/music';
@@ -32,7 +32,8 @@ export default function HomeScreen() {
   const [sortMenuVisible, setSortMenuVisible] = useState(false);
   const insets = useSafeAreaInsets();
   const { songs, status, error, canAskAgain, refresh, requestPermission } = useMusicLibrary();
-  const { currentSong, isPlaying, playQueue } = usePlayback();
+  const { currentSong, isPlaying } = usePlaybackLibrary();
+  const { playQueue } = usePlaybackActions();
   const currentSongId = currentSong?.id;
 
   const sortedSongs = useMemo(
@@ -172,6 +173,11 @@ export default function HomeScreen() {
     );
   }, [canAskAgain, error, query, refresh, requestPermission, status]);
 
+  const renderListEmpty = useCallback(
+    () => <View style={styles.emptyState}>{renderEmptyState()}</View>,
+    [renderEmptyState],
+  );
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.screen}>
@@ -252,15 +258,17 @@ export default function HomeScreen() {
 
         <FlatList
           data={filteredSongs}
+          initialNumToRender={12}
           keyExtractor={(song) => song.id}
           keyboardShouldPersistTaps="handled"
+          maxToRenderPerBatch={12}
           renderItem={renderSong}
-          ListEmptyComponent={
-            <View style={styles.emptyState}>{renderEmptyState()}</View>
-          }
+          ListEmptyComponent={renderListEmpty}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
           style={styles.list}
+          updateCellsBatchingPeriod={50}
+          windowSize={7}
         />
       </View>
 

@@ -10,6 +10,11 @@ export const SongSortOptions: { label: string; value: SongSortMode }[] = [
   { label: 'Date added: Oldest first', value: 'oldest' },
 ];
 
+const titleCollator = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: 'base',
+});
+
 export function sortSongs(
   songs: Song[],
   mode: SongSortMode,
@@ -34,11 +39,7 @@ export function sortSongs(
     return indexedSongs
       .sort(
         (first, second) =>
-          direction *
-            first.song.title.localeCompare(second.song.title, undefined, {
-              numeric: true,
-              sensitivity: 'base',
-            }) ||
+          direction * titleCollator.compare(first.song.title, second.song.title) ||
           first.index - second.index,
       )
       .map(({ song }) => song);

@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -21,6 +22,8 @@ import {
   skipToPrevious,
   stop,
   subscribeToPlayback,
+  toggleRepeatMode,
+  toggleShuffle,
   togglePlayback,
 } from '@/services/audio-player';
 import type { PlaybackSnapshot, PlaybackStatus } from '@/types/playback';
@@ -39,6 +42,27 @@ interface PlaybackContextValue extends PlaybackSnapshot {
   skipToNext: () => Promise<void>;
   skipToPrevious: () => Promise<void>;
   seekTo: (position: number) => Promise<void>;
+  toggleShuffle: () => Promise<void>;
+  toggleRepeatMode: () => Promise<void>;
+}
+
+type PlaybackActions = Pick<
+  PlaybackContextValue,
+  | 'playQueue'
+  | 'play'
+  | 'pause'
+  | 'togglePlayback'
+  | 'stop'
+  | 'skipToNext'
+  | 'skipToPrevious'
+  | 'seekTo'
+  | 'toggleShuffle'
+  | 'toggleRepeatMode'
+>;
+
+interface PlaybackLibraryState {
+  currentSong: Song | null;
+  isPlaying: boolean;
 }
 
 const emptySnapshot: PlaybackSnapshot = {
@@ -49,9 +73,13 @@ const emptySnapshot: PlaybackSnapshot = {
   position: 0,
   duration: 0,
   buffered: 0,
+  isShuffled: false,
+  repeatMode: 'none',
 };
 
 const PlaybackContext = createContext<PlaybackContextValue | null>(null);
+const PlaybackActionsContext = createContext<PlaybackActions | null>(null);
+const PlaybackLibraryContext = createContext<PlaybackLibraryState | null>(null);
 
 interface PlaybackProviderProps {
   children: ReactNode;
@@ -64,11 +92,15 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
   );
   const [error, setError] = useState<string | null>(null);
   const [notificationWarning, setNotificationWarning] = useState<string | null>(null);
+  const synchronizationRequest = useRef(0);
 
   const synchronize = useCallback(async () => {
+    const requestId = ++synchronizationRequest.current;
     const nextSnapshot = await getPlaybackSnapshot();
-    setSnapshot(nextSnapshot);
-    setStatus('ready');
+    if (requestId === synchronizationRequest.current) {
+      setSnapshot(nextSnapshot);
+      setStatus('ready');
+    }
   }, []);
 
   useEffect(() => {
@@ -156,8 +188,18 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
       skipToNext: () => runPlayerAction(skipToNext),
       skipToPrevious: () => runPlayerAction(skipToPrevious),
       seekTo: (position: number) => runPlayerAction(() => seekTo(position)),
+      toggleShuffle: () => runPlayerAction(toggleShuffle),
+      toggleRepeatMode: () => runPlayerAction(toggleRepeatMode),
     }),
     [runPlayerAction],
+  );
+
+  const libraryState = useMemo<PlaybackLibraryState>(
+    () => ({
+      currentSong: snapshot.currentSong,
+      isPlaying: snapshot.playbackState === 'playing' || snapshot.playbackState === 'buffering',
+    }),
+    [snapshot.currentSong, snapshot.playbackState],
   );
 
   const value = useMemo<PlaybackContextValue>(
@@ -172,13 +214,35 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
     [actions, error, notificationWarning, snapshot, status],
   );
 
-  return <PlaybackContext.Provider value={value}>{children}</PlaybackContext.Provider>;
+  return (
+    <PlaybackActionsContext.Provider value={actions}>
+      <PlaybackLibraryContext.Provider value={libraryState}>
+        <PlaybackContext.Provider value={value}>{children}</PlaybackContext.Provider>
+      </PlaybackLibraryContext.Provider>
+    </PlaybackActionsContext.Provider>
+  );
 }
 
 export function usePlayback(): PlaybackContextValue {
   const context = useContext(PlaybackContext);
   if (!context) {
     throw new Error('usePlayback must be used inside PlaybackProvider.');
+  }
+  return context;
+}
+
+export function usePlaybackActions(): PlaybackActions {
+  const context = useContext(PlaybackActionsContext);
+  if (!context) {
+    throw new Error('usePlaybackActions must be used inside PlaybackProvider.');
+  }
+  return context;
+}
+
+export function usePlaybackLibrary(): PlaybackLibraryState {
+  const context = useContext(PlaybackLibraryContext);
+  if (!context) {
+    throw new Error('usePlaybackLibrary must be used inside PlaybackProvider.');
   }
   return context;
 }

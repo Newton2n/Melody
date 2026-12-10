@@ -1,6 +1,7 @@
 import type { Song } from '@/types/music';
 
 export type PlaybackState = 'playing' | 'paused' | 'buffering';
+export type RepeatMode = 'none' | 'single' | 'all';
 
 export interface PlaybackSnapshot {
   queue: Song[];
@@ -10,6 +11,8 @@ export interface PlaybackSnapshot {
   position: number;
   duration: number;
   buffered: number;
+  isShuffled: boolean;
+  repeatMode: RepeatMode;
 }
 
 export type PlaybackStatus = 'initializing' | 'ready' | 'error' | 'unsupported';
