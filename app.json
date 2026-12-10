@@ -67,6 +67,7 @@
         }
       ],
       "./plugins/withLegacyAudioPermissionLimit",
+      "./plugins/withNotificationDismissAction",
       [
         "expo-splash-screen",
         {
