@@ -1,4 +1,5 @@
 import { router } from 'expo-router';
+import { Image } from 'expo-image';
 import { Check, Search, Shuffle, SlidersHorizontal, X } from 'lucide-react-native';
 import { useCallback, useMemo, useState } from 'react';
 import {
@@ -8,7 +9,6 @@ import {
   Modal,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -106,7 +106,7 @@ export default function HomeScreen() {
         <SongRow
           isCurrent={currentSongId === item.id}
           isPlaying={isPlaying}
-          onPress={() => playSong(item)}
+          onPress={playSong}
           song={item}
         />
       </View>
@@ -187,37 +187,44 @@ export default function HomeScreen() {
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.screen}>
         <View style={styles.header}>
-          <ScrollView
-            contentContainerStyle={styles.categoryList}
-            horizontal
-            showsHorizontalScrollIndicator={false}>
-            {LibraryCategories.map((category) => (
-              <View key={category} style={styles.categorySlot}>
-                <View
-                  accessibilityLabel={
-                    category === 'Songs' ? category : `${category}, not available yet`
-                  }
-                  accessibilityRole="tab"
-                  accessibilityState={{
-                    disabled: category !== 'Songs',
-                    selected: category === 'Songs',
-                  }}
-                  accessible
-                  style={[
-                    styles.categoryChip,
-                    category === 'Songs' && styles.selectedCategoryChip,
-                  ]}>
-                  <Text
+          <View style={styles.brandRow}>
+            <View style={styles.brand}>
+              <Image
+                contentFit="contain"
+                source={require('@/assets/images/melody-icon.png')}
+                style={styles.brandLogo}
+              />
+              <Text style={styles.brandText}>{AppConfig.appName}</Text>
+            </View>
+            <View style={styles.categoryList}>
+              {LibraryCategories.map((category) => (
+                <View key={category} style={styles.categorySlot}>
+                  <View
+                    accessibilityLabel={
+                      category === 'Songs' ? category : `${category}, not available yet`
+                    }
+                    accessibilityRole="tab"
+                    accessibilityState={{
+                      disabled: category !== 'Songs',
+                      selected: category === 'Songs',
+                    }}
+                    accessible
                     style={[
-                      styles.categoryText,
-                      category === 'Songs' && styles.selectedCategoryText,
+                      styles.categoryChip,
+                      category === 'Songs' && styles.selectedCategoryChip,
                     ]}>
-                    {category}
-                  </Text>
+                    <Text
+                      style={[
+                        styles.categoryText,
+                        category === 'Songs' && styles.selectedCategoryText,
+                      ]}>
+                      {category}
+                    </Text>
+                  </View>
                 </View>
-              </View>
-            ))}
-          </ScrollView>
+              ))}
+            </View>
+          </View>
 
           <View style={styles.libraryActions}>
             <Text style={styles.songCount}>
@@ -289,10 +296,10 @@ export default function HomeScreen() {
 
         <FlatList
           data={filteredSongs}
-          initialNumToRender={12}
+          initialNumToRender={8}
           keyExtractor={(song) => song.id}
           keyboardShouldPersistTaps="handled"
-          maxToRenderPerBatch={12}
+          maxToRenderPerBatch={8}
           renderItem={renderSong}
           ListEmptyComponent={renderListEmpty}
           contentContainerStyle={styles.listContent}
@@ -307,7 +314,7 @@ export default function HomeScreen() {
           showsVerticalScrollIndicator={false}
           style={styles.list}
           updateCellsBatchingPeriod={50}
-          windowSize={7}
+          windowSize={5}
         />
       </View>
 
@@ -388,14 +395,37 @@ const styles = StyleSheet.create({
   header: {
     width: '100%',
     maxWidth: AppConfig.maxContentWidth,
-    paddingHorizontal: Spacing.md,
+    paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.sm,
     paddingBottom: Spacing.xs,
   },
+  brandRow: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.sm,
+  },
+  brand: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  brandLogo: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+  },
+  brandText: {
+    color: Colors.text,
+    fontSize: 17,
+    fontWeight: '700',
+    letterSpacing: 0.2,
+  },
   categoryList: {
+    flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingVertical: Spacing.xs,
   },
   categorySlot: {
     flexDirection: 'row',

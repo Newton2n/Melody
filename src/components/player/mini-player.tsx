@@ -1,4 +1,4 @@
-import { Link } from 'expo-router';
+import { router } from 'expo-router';
 import { Pause, Play, Repeat2 } from 'lucide-react-native';
 import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -7,11 +7,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AlbumArtwork } from '@/components/music/album-artwork';
 import { Colors } from '@/constants/colors';
 import { AppConfig, Spacing } from '@/constants/config';
-import { usePlayback } from '@/hooks/usePlayback';
+import { usePlaybackActions, usePlaybackLibrary } from '@/hooks/usePlayback';
 
 export const MiniPlayer = memo(function MiniPlayer() {
-  const playback = usePlayback();
-  const song = playback.currentSong;
+  const { currentSong: song, isPlaying, repeatMode, status } = usePlaybackLibrary();
+  const { togglePlayback, toggleRepeatMode } = usePlaybackActions();
   if (!song) {
     return null;
   }
@@ -20,43 +20,42 @@ export const MiniPlayer = memo(function MiniPlayer() {
     <SafeAreaView edges={['bottom']} style={styles.safeArea}>
       <View style={styles.content}>
         <View style={styles.row}>
-          <Link href="/player" asChild>
-            <Pressable
-              accessibilityLabel={`Open now playing: ${song.title}`}
-              accessibilityRole="button"
-              style={({ pressed }) => [styles.trackButton, pressed && styles.pressed]}>
-              <AlbumArtwork
-                accessibilityLabel={`${song.title} artwork`}
-                size={58}
-                uri={song.artworkUri}
-                style={styles.artwork}
-              />
-              <View style={styles.trackDetails}>
-                <Text numberOfLines={1} style={styles.title}>
-                  {song.title}
-                </Text>
-                <Text numberOfLines={1} style={styles.artist}>
-                  {song.artist ?? 'Unknown artist'}
-                </Text>
-              </View>
-            </Pressable>
-          </Link>
+          <Pressable
+            accessibilityLabel={`Open now playing: ${song.title}`}
+            accessibilityRole="button"
+            onPress={() => router.push('/player')}
+            style={({ pressed }) => [styles.trackButton, pressed && styles.pressed]}>
+            <AlbumArtwork
+              accessibilityLabel={`${song.title} artwork`}
+              size={56}
+              uri={song.artworkUri}
+              style={styles.artwork}
+            />
+            <View style={styles.trackDetails}>
+              <Text ellipsizeMode="tail" numberOfLines={1} style={styles.title}>
+                {song.title}
+              </Text>
+              <Text ellipsizeMode="tail" numberOfLines={1} style={styles.artist}>
+                {song.artist ?? 'Unknown artist'}
+              </Text>
+            </View>
+          </Pressable>
           <Pressable
             accessibilityLabel={
-              playback.repeatMode === 'none'
+              repeatMode === 'none'
                 ? 'Repeat off'
-                : playback.repeatMode === 'all'
+                : repeatMode === 'all'
                   ? 'Repeat all songs'
                   : 'Repeat current song'
             }
             accessibilityRole="button"
-            disabled={playback.status !== 'ready'}
-            accessibilityState={{ selected: playback.repeatMode !== 'none' }}
-            onPress={() => void playback.toggleRepeatMode()}
+            disabled={status !== 'ready'}
+            accessibilityState={{ selected: repeatMode !== 'none' }}
+            onPress={() => void toggleRepeatMode()}
             style={({ pressed }) => [styles.repeatButton, pressed && styles.pressed]}>
             <Repeat2
               color={
-                playback.repeatMode === 'none'
+                repeatMode === 'none'
                   ? Colors.miniPlayerSecondary
                   : Colors.miniPlayerText
               }
@@ -64,12 +63,12 @@ export const MiniPlayer = memo(function MiniPlayer() {
             />
           </Pressable>
           <Pressable
-            accessibilityLabel={playback.isPlaying ? 'Pause playback' : 'Resume playback'}
+            accessibilityLabel={isPlaying ? 'Pause playback' : 'Resume playback'}
             accessibilityRole="button"
-            disabled={playback.status !== 'ready'}
-            onPress={() => void playback.togglePlayback()}
+            disabled={status !== 'ready'}
+            onPress={() => void togglePlayback()}
             style={({ pressed }) => [styles.playButton, pressed && styles.pressed]}>
-            {playback.isPlaying ? (
+            {isPlaying ? (
               <Pause color={Colors.miniPlayerText} fill={Colors.miniPlayerText} size={20} />
             ) : (
               <Play color={Colors.miniPlayerText} fill={Colors.miniPlayerText} size={20} />
@@ -97,14 +96,14 @@ const styles = StyleSheet.create({
     minHeight: 82,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.md,
+    gap: Spacing.sm,
   },
   trackButton: {
     flex: 1,
     minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.md,
+    gap: Spacing.sm,
     paddingVertical: Spacing.sm,
   },
   artwork: {
@@ -125,7 +124,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   repeatButton: {
-    width: 42,
+    width: 38,
     height: 48,
     alignItems: 'center',
     justifyContent: 'center',

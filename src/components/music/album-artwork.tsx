@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { Image } from 'expo-image';
 import { Music2 } from 'lucide-react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
@@ -13,7 +13,7 @@ interface AlbumArtworkProps {
   style?: StyleProp<ViewStyle>;
 }
 
-export function AlbumArtwork({
+export const AlbumArtwork = memo(function AlbumArtwork({
   accessibilityLabel = 'Album artwork',
   size,
   uri,
@@ -46,7 +46,7 @@ export function AlbumArtwork({
       )}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   artwork: {

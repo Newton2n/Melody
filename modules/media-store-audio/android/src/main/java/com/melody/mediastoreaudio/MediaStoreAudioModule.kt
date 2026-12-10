@@ -46,16 +46,18 @@ class MediaStoreAudioModule : Module() {
       MediaStore.Audio.Media.DATE_ADDED,
       MediaStore.Audio.Media.ALBUM_ID
     )
-    val artworkByAlbumId = queryAlbumArtwork(context)
+    val albumIdsByAsset = mutableListOf<Long?>()
+    val musicSelection =
+      "${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ? COLLATE NOCASE AND ${MediaStore.Audio.Media.IS_MUSIC} != 0"
     val cursor = resolver.query(
       collection,
       projection,
-      null,
-      null,
+      musicSelection,
+      arrayOf("%.mp3"),
       "${MediaStore.Audio.Media.DATE_ADDED} DESC, ${MediaStore.Audio.Media._ID} ASC"
     ) ?: throw IllegalStateException("Android MediaStore did not return the audio library.")
 
-    return cursor.use { result ->
+    val assets = cursor.use { result ->
       val idColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
       val filenameColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
       val titleColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
@@ -64,35 +66,52 @@ class MediaStoreAudioModule : Module() {
       val durationColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
       val addedColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
       val albumIdColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
-      val assets = mutableListOf<Map<String, Any?>>()
+      val assets = mutableListOf<MutableMap<String, Any?>>()
 
       while (result.moveToNext()) {
+        val filename = result.getString(filenameColumn) ?: continue
+        if (!filename.endsWith(".mp3", ignoreCase = true)) {
+          continue
+        }
+
         val id = result.getLong(idColumn)
         val albumId = if (result.isNull(albumIdColumn)) null else result.getLong(albumIdColumn)
         val dateAddedSeconds = if (result.isNull(addedColumn)) null else result.getLong(addedColumn)
         val durationMillis = if (result.isNull(durationColumn)) null else result.getLong(durationColumn)
 
         assets.add(
-          mapOf(
+          mutableMapOf(
             "id" to id.toString(),
             "uri" to ContentUris.withAppendedId(collection, id).toString(),
-            "filename" to result.getString(filenameColumn),
+            "filename" to filename,
             "title" to result.getString(titleColumn),
             "artist" to result.getString(artistColumn),
             "album" to result.getString(albumColumn),
             "duration" to durationMillis?.takeIf { it >= 0L }?.div(1000.0),
-            "artworkUri" to albumId?.let { artworkByAlbumId[it] },
+            "artworkUri" to null,
             "dateAdded" to dateAddedSeconds?.takeIf { it > 0L }?.times(1000L)
           )
         )
+        albumIdsByAsset.add(albumId)
       }
 
       assets
     }
+
+    val artworkByAlbumId = queryAlbumArtwork(context, albumIdsByAsset.filterNotNull().toSet())
+    assets.forEachIndexed { index, asset ->
+      asset["artworkUri"] = albumIdsByAsset[index]?.let { artworkByAlbumId[it] }
+    }
+
+    return assets
   }
 
   @Suppress("DEPRECATION")
-  private fun queryAlbumArtwork(context: Context): Map<Long, String> {
+  private fun queryAlbumArtwork(context: Context, albumIds: Set<Long>): Map<Long, String> {
+    if (albumIds.isEmpty()) {
+      return emptyMap()
+    }
+
     val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
       MediaStore.Audio.Albums.getContentUri(MediaStore.VOLUME_EXTERNAL)
     } else {
@@ -122,6 +141,10 @@ class MediaStoreAudioModule : Module() {
 
       while (result.moveToNext()) {
         val albumId = result.getLong(idColumn)
+        if (albumId !in albumIds) {
+          continue
+        }
+
         val artworkFile = File(context.cacheDir, "melody-album-art-$albumId")
         if (!artworkFile.isFile || artworkFile.length() == 0L) {
           try {

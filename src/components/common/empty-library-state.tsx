@@ -1,4 +1,4 @@
-import { Music2 } from 'lucide-react-native';
+import { Image } from 'expo-image';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Colors } from '@/constants/colors';
@@ -12,9 +12,11 @@ interface EmptyLibraryStateProps {
 export function EmptyLibraryState({ title, message }: EmptyLibraryStateProps) {
   return (
     <View style={styles.container}>
-      <View style={styles.iconWrap}>
-        <Music2 color={Colors.accent} size={28} />
-      </View>
+      <Image
+        contentFit="contain"
+        source={require('@/assets/images/melody-icon.png')}
+        style={styles.logo}
+      />
       <Text style={styles.title}>{title}</Text>
       <Text style={styles.message}>{message}</Text>
     </View>
@@ -27,14 +29,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.xl,
     paddingVertical: Spacing.xxxl,
   },
-  iconWrap: {
+  logo: {
     width: 64,
     height: 64,
-    alignItems: 'center',
-    justifyContent: 'center',
     marginBottom: Spacing.lg,
-    borderRadius: 20,
-    backgroundColor: Colors.surfaceRaised,
+    borderRadius: 14,
   },
   title: {
     color: Colors.text,

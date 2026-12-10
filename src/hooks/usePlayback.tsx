@@ -63,6 +63,8 @@ type PlaybackActions = Pick<
 interface PlaybackLibraryState {
   currentSong: Song | null;
   isPlaying: boolean;
+  repeatMode: PlaybackSnapshot['repeatMode'];
+  status: PlaybackStatus;
 }
 
 const emptySnapshot: PlaybackSnapshot = {
@@ -198,8 +200,10 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
     () => ({
       currentSong: snapshot.currentSong,
       isPlaying: snapshot.playbackState === 'playing' || snapshot.playbackState === 'buffering',
+      repeatMode: snapshot.repeatMode,
+      status,
     }),
-    [snapshot.currentSong, snapshot.playbackState],
+    [snapshot.currentSong, snapshot.playbackState, snapshot.repeatMode, status],
   );
 
   const value = useMemo<PlaybackContextValue>(

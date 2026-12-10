@@ -11,7 +11,7 @@ interface SongRowProps {
   song: Song;
   isCurrent?: boolean;
   isPlaying?: boolean;
-  onPress: () => void;
+  onPress: (song: Song) => void;
 }
 
 export const SongRow = memo(function SongRow({
@@ -24,17 +24,20 @@ export const SongRow = memo(function SongRow({
     <Pressable
       accessibilityLabel={`${song.title}, ${song.artist ?? 'Unknown artist'}`}
       accessibilityRole="button"
-      onPress={onPress}
+      onPress={() => onPress(song)}
       style={({ pressed }) => [
         styles.container,
         pressed && styles.pressed,
       ]}>
       <AlbumArtwork size={60} uri={song.artworkUri} style={styles.artwork} />
       <View style={styles.details}>
-        <Text numberOfLines={1} style={[styles.title, isCurrent && styles.currentText]}>
+        <Text
+          ellipsizeMode="tail"
+          numberOfLines={1}
+          style={[styles.title, isCurrent && styles.currentText]}>
           {song.title}
         </Text>
-        <Text numberOfLines={1} style={styles.metadata}>
+        <Text ellipsizeMode="tail" numberOfLines={1} style={styles.metadata}>
           {[song.artist, song.album].filter(Boolean).join(' · ') || 'Unknown artist'}
         </Text>
       </View>
