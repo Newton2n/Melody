@@ -57,6 +57,7 @@ interface PlaybackLibraryState {
 
 interface PlaybackQueueState {
   queue: Song[];
+  queueOrder: number[] | null;
   queueIndex: number | null;
   isShuffled: boolean;
 }
@@ -69,6 +70,7 @@ interface PlaybackProgressState {
 
 const emptySnapshot: PlaybackSnapshot = {
   queue: [],
+  queueOrder: null,
   queueIndex: null,
   currentSong: null,
   playbackState: null,
@@ -263,10 +265,11 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
   const queueState = useMemo<PlaybackQueueState>(
     () => ({
       queue: snapshot.queue,
+      queueOrder: snapshot.queueOrder,
       queueIndex: snapshot.queueIndex,
       isShuffled: snapshot.isShuffled,
     }),
-    [snapshot.isShuffled, snapshot.queue, snapshot.queueIndex],
+    [snapshot.isShuffled, snapshot.queue, snapshot.queueIndex, snapshot.queueOrder],
   );
 
   const progressState = useMemo<PlaybackProgressState>(

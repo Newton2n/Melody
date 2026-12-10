@@ -39,6 +39,8 @@ let initialization: Promise<void> | null = null;
 let notificationPermissionGranted: boolean | null = null;
 let loadRequestId = 0;
 let actionChain: Promise<unknown> = Promise.resolve();
+let playlistSubscriptions: { remove: () => void }[] = [];
+let artworkUnsubscribe: (() => void) | null = null;
 const validatedQueues = new WeakSet<Song[]>();
 const playbackListeners = new Set<{
   onChange: () => void;
@@ -264,54 +266,59 @@ function canSkipNext(): boolean {
 }
 
 function attachPlaylistListeners(player: AudioPlaylist, songs: Song[]): void {
-  player.addListener('playlistStatusUpdate', (status) => {
-    applyPlaybackStatus(status);
-    const error = getErrorMessage(status);
-    playbackListeners.forEach((listener) => {
-      if (error) {
-        listener.onError(error);
+  playlistSubscriptions = [
+    player.addListener('playlistStatusUpdate', (status) => {
+      applyPlaybackStatus(status);
+      const error = getErrorMessage(status);
+      playbackListeners.forEach((listener) => {
+        if (error) {
+          listener.onError(error);
+        }
+        listener.onChange();
+      });
+    }),
+    player.addListener('trackChanged', ({ previousIndex, currentIndex }) => {
+      const expectedIndex = expectedTrackIndex;
+      expectedTrackIndex = null;
+
+      const song = songs[currentIndex];
+      if (song) {
+        player.updateLockScreenMetadata(getLockScreenMetadata(song));
+        resolveLockScreenArtwork(player, song);
       }
-      listener.onChange();
-    });
-  });
-  player.addListener('trackChanged', ({ previousIndex, currentIndex }) => {
-    const expectedIndex = expectedTrackIndex;
-    expectedTrackIndex = null;
 
-    const song = songs[currentIndex];
-    if (song) {
-      player.updateLockScreenMetadata(getLockScreenMetadata(song));
-      resolveLockScreenArtwork(player, song);
-    }
-
-    if (
-      isShuffled &&
-      repeatMode !== 'single' &&
-      currentIndex !== expectedIndex &&
-      playlist === player
-    ) {
-      // A natural (or lock-screen) forward advance follows the native queue
-      // order; redirect it to the next entry in the shuffle order.
-      const advancedNaturally =
-        currentIndex === previousIndex + 1 ||
-        (previousIndex === songs.length - 1 && currentIndex === 0);
-      if (advancedNaturally) {
-        const targetIndex = nextQueueIndex(previousIndex);
-        if (targetIndex === null) {
-          playbackIntent = false;
-          player.pause();
-        } else if (targetIndex !== currentIndex) {
-          expectedTrackIndex = targetIndex;
-          player.skipTo(targetIndex);
+      if (
+        isShuffled &&
+        repeatMode !== 'single' &&
+        currentIndex !== expectedIndex &&
+        playlist === player
+      ) {
+        // A natural (or lock-screen) forward advance follows the native queue
+        // order; redirect it to the next entry in the shuffle order.
+        const advancedNaturally =
+          currentIndex === previousIndex + 1 ||
+          (previousIndex === songs.length - 1 && currentIndex === 0);
+        if (advancedNaturally) {
+          const targetIndex = nextQueueIndex(previousIndex);
+          if (targetIndex === null) {
+            playbackIntent = false;
+            player.pause();
+          } else if (targetIndex !== currentIndex) {
+            expectedTrackIndex = targetIndex;
+            player.skipTo(targetIndex);
+          }
         }
       }
-    }
 
-    notifyPlaybackChange();
-  });
+      notifyPlaybackChange();
+    }),
+  ];
 }
 
 function resolveLockScreenArtwork(player: AudioPlaylist, song: Song): void {
+  artworkUnsubscribe?.();
+  artworkUnsubscribe = null;
+
   if (song.artworkUri) {
     return;
   }
@@ -341,6 +348,9 @@ function resolveLockScreenArtwork(player: AudioPlaylist, song: Song): void {
       return;
     }
     unsubscribe();
+    if (artworkUnsubscribe === unsubscribe) {
+      artworkUnsubscribe = null;
+    }
     if (!artworkUri || playlist !== player) {
       return;
     }
@@ -350,6 +360,7 @@ function resolveLockScreenArtwork(player: AudioPlaylist, song: Song): void {
       player.updateLockScreenMetadata(getLockScreenMetadata({ ...currentSong, artworkUri }));
     }
   });
+  artworkUnsubscribe = unsubscribe;
 }
 
 function createPlaylist(songs: Song[]): AudioPlaylist {
@@ -373,6 +384,10 @@ function releasePlaylist(): void {
   playlist = null;
   expectedTrackIndex = null;
   playbackIntent = false;
+  artworkUnsubscribe?.();
+  artworkUnsubscribe = null;
+  playlistSubscriptions.forEach((subscription) => subscription.remove());
+  playlistSubscriptions = [];
 
   try {
     previousPlaylist.pause();
@@ -401,6 +416,9 @@ function resetOrderState(options: PlayQueueOptions | undefined, selectedIndex: n
     // how to restore the original library order later.
     shuffleOrder = queue.map((_, index) => index);
     baseOrder = orderFromSongs(originalOrder, queue);
+  } else if (options?.shuffleOrder?.length === queue.length) {
+    shuffleOrder = options.shuffleOrder;
+    baseOrder = queue.map((_, index) => index);
   } else {
     shuffleOrder = buildShuffleOrder(queue.length, selectedIndex);
   }
@@ -412,7 +430,14 @@ function applyOrderOptions(options: PlayQueueOptions | undefined): void {
     return;
   }
 
-  if (options.shuffled && !isShuffled) {
+  if (options.shuffled && options.shuffleOrder?.length === queue.length) {
+    isShuffled = true;
+    if (shuffleOrder !== options.shuffleOrder || baseOrder === null) {
+      shuffleOrder = options.shuffleOrder;
+      baseOrder = queue.map((_, index) => index);
+      rebuildOrderPositions();
+    }
+  } else if (options.shuffled && !isShuffled) {
     isShuffled = true;
     shuffleOrder = buildShuffleOrder(queue.length, playlist?.currentIndex ?? 0);
     const originalOrder = options.unshuffledSongs;
@@ -432,6 +457,7 @@ export async function getPlaybackSnapshot(): Promise<PlaybackSnapshot> {
   if (!playlist) {
     return {
       queue: [],
+      queueOrder: activeOrder(),
       queueIndex: null,
       currentSong: null,
       playbackState: null,
@@ -454,6 +480,7 @@ export async function getPlaybackSnapshot(): Promise<PlaybackSnapshot> {
 
   return {
     queue,
+    queueOrder: activeOrder(),
     queueIndex,
     currentSong: queueIndex === null ? null : queue[queueIndex],
     playbackState: state,
@@ -473,6 +500,8 @@ export interface PlayQueueOptions {
    * order when the user turns shuffle off.
    */
   shuffled?: boolean;
+  /** Shuffled order as indices into the canonical queue. */
+  shuffleOrder?: number[];
   /** Original (unshuffled) order used to restore the queue. */
   unshuffledSongs?: Song[];
 }

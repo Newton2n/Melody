@@ -24,7 +24,7 @@ import { Colors } from '@/constants/colors';
 import { AppConfig, Layout, Radius, Spacing, Typography } from '@/constants/config';
 import { useMusicLibrary } from '@/hooks/useMusicLibrary';
 import { usePlaybackActions, usePlaybackLibrary } from '@/hooks/usePlayback';
-import { shuffleSongs } from '@/utils/shuffle-songs';
+import { shuffleIndices } from '@/utils/shuffle-songs';
 import { SongSortOptions, sortSongs, type SongSortMode } from '@/utils/sort-songs';
 import type { Song } from '@/types/music';
 
@@ -41,7 +41,7 @@ function getSongItemLayout(_: ArrayLike<Song> | null | undefined, index: number)
 export default function HomeScreen() {
   const [query, setQuery] = useState('');
   const [sortMode, setSortMode] = useState<SongSortMode>('newest');
-  const [shuffleOrder, setShuffleOrder] = useState<string[]>([]);
+  const [shuffleOrder, setShuffleOrder] = useState<number[]>([]);
   const [sortMenuVisible, setSortMenuVisible] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
   const { songs, status, error, canAskAgain, refresh, requestPermission } = useMusicLibrary();
@@ -49,9 +49,17 @@ export default function HomeScreen() {
   const { playQueue } = usePlaybackActions();
   const currentSongId = currentSong?.id;
 
+  const activeShuffleOrder = useMemo(() => {
+    if (sortMode !== 'shuffle' || shuffleOrder.length === songs.length) {
+      return shuffleOrder;
+    }
+
+    return shuffleIndices(songs.length, songs.findIndex((song) => song.id === currentSongId));
+  }, [currentSongId, shuffleOrder, songs, sortMode]);
+
   const sortedSongs = useMemo(
-    () => sortSongs(songs, sortMode, shuffleOrder),
-    [shuffleOrder, songs, sortMode],
+    () => sortSongs(songs, sortMode, activeShuffleOrder),
+    [activeShuffleOrder, songs, sortMode],
   );
   const searchIndex = useMemo(() => {
     const index = new Map<string, string>();
@@ -82,35 +90,39 @@ export default function HomeScreen() {
 
   const playSong = useCallback(
     (song: Song) => {
-      const index = sortedSongs.findIndex((librarySong) => librarySong.id === song.id);
+      const index =
+        sortMode === 'shuffle'
+          ? songs.findIndex((librarySong) => librarySong.id === song.id)
+          : sortedSongs.findIndex((librarySong) => librarySong.id === song.id);
       if (index >= 0) {
         void playQueue(
-          sortedSongs,
+          sortMode === 'shuffle' ? songs : sortedSongs,
           index,
-          sortMode === 'shuffle' ? { shuffled: true, unshuffledSongs: songs } : undefined,
+          sortMode === 'shuffle' ? { shuffled: true, shuffleOrder: activeShuffleOrder } : undefined,
         );
         router.navigate('/player');
       }
     },
-    [playQueue, songs, sortMode, sortedSongs],
+    [activeShuffleOrder, playQueue, songs, sortMode, sortedSongs],
   );
 
   const shuffleAll = useCallback(() => {
     if (songs.length === 0) {
       return;
     }
-    const shuffled = shuffleSongs(songs, currentSongId ?? null);
-    setShuffleOrder(shuffled.map((song) => song.id));
+    const currentIndex = songs.findIndex((song) => song.id === currentSongId);
+    const order = shuffleIndices(songs.length, currentIndex);
+    setShuffleOrder(order);
     setSortMode('shuffle');
-    void playQueue(shuffled, 0, { shuffled: true, unshuffledSongs: songs });
+    void playQueue(songs, order[0], { shuffled: true, shuffleOrder: order });
     router.navigate('/player');
   }, [currentSongId, playQueue, songs]);
 
   const chooseSortMode = useCallback(
     (mode: SongSortMode) => {
       if (mode === 'shuffle') {
-        const shuffled = shuffleSongs(songs, currentSongId ?? null);
-        setShuffleOrder(shuffled.map((song) => song.id));
+        const currentIndex = songs.findIndex((song) => song.id === currentSongId);
+        setShuffleOrder(shuffleIndices(songs.length, currentIndex));
       }
       setSortMode(mode);
       setSortMenuVisible(false);

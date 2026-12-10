@@ -5,6 +5,7 @@ export type RepeatMode = 'none' | 'single' | 'all';
 
 export interface PlaybackSnapshot {
   queue: Song[];
+  queueOrder: number[] | null;
   queueIndex: number | null;
   currentSong: Song | null;
   playbackState: PlaybackState | null;
