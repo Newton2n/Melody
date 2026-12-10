@@ -15,47 +15,52 @@ interface SongRowProps {
   onPress: (song: Song) => void;
 }
 
+function buildMetadata(artist: string | null, album: string | null): string {
+  return [artist?.trim() || 'Unknown artist', album?.trim()].filter(Boolean).join(' · ');
+}
+
 export const SongRow = memo(function SongRow({
   song,
   isCurrent = false,
   isPlaying = false,
   onPress,
 }: SongRowProps) {
-  const artist = song.artist ?? 'Unknown artist';
+  const metadata = buildMetadata(song.artist, song.album);
 
   return (
     <Pressable
-      accessibilityLabel={`${song.title}, ${artist}, ${formatDuration(song.duration)}`}
+      accessibilityLabel={`${song.title}, ${metadata}, ${formatDuration(song.duration)}`}
       accessibilityRole="button"
-      android_ripple={{ color: Colors.ripple }}
+      accessibilityState={{ selected: isCurrent }}
+      android_ripple={{ color: Colors.ripple, borderless: false }}
       onPress={() => onPress(song)}
       style={({ pressed }) => [
         styles.container,
         isCurrent && styles.currentContainer,
         pressed && styles.pressed,
       ]}>
-      {isCurrent ? <View style={styles.activeBar} /> : null}
-      <AlbumArtwork
-        accessibilityLabel={`${song.title} artwork`}
-        size={48}
-        uri={song.artworkUri}
-      />
+      <View style={styles.artworkSlot}>
+        <AlbumArtwork
+          accessibilityLabel={`${song.title} artwork`}
+          size={Layout.songArtworkSize}
+          style={[styles.artwork, isCurrent && styles.currentArtwork]}
+          uri={song.artworkUri}
+        />
+        {isCurrent && isPlaying ? (
+          <View pointerEvents="none" style={styles.playingBadge}>
+            <AudioLines color={Colors.text} size={11} strokeWidth={2.4} />
+          </View>
+        ) : null}
+      </View>
+
       <View style={styles.details}>
         <Text ellipsizeMode="tail" numberOfLines={1} style={styles.title}>
           {song.title}
         </Text>
-        <Text ellipsizeMode="tail" numberOfLines={1} style={styles.artist}>
-          {artist}
+        <Text ellipsizeMode="tail" numberOfLines={1} style={styles.metadata}>
+          {metadata}
         </Text>
       </View>
-      <View style={styles.playingSlot}>
-        {isCurrent && isPlaying ? (
-          <AudioLines color={Colors.accent} size={16} strokeWidth={2} />
-        ) : null}
-      </View>
-      <Text style={[styles.duration, isCurrent && styles.currentDuration]}>
-        {formatDuration(song.duration)}
-      </Text>
     </Pressable>
   );
 });
@@ -65,50 +70,56 @@ const styles = StyleSheet.create({
     minHeight: Layout.songRowHeight,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.md,
-    paddingHorizontal: Spacing.lg,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Colors.borderSubtle,
+    gap: Spacing.md + 2,
+    paddingVertical: Spacing.sm,
+    overflow: 'hidden',
+    borderRadius: Radius.md,
   },
   currentContainer: {
     backgroundColor: Colors.accentSoft,
   },
-  activeBar: {
+  artworkSlot: {
+    width: Layout.songArtworkSize,
+    height: Layout.songArtworkSize,
+  },
+  artwork: {
+    borderRadius: 13,
+  },
+  currentArtwork: {
+    borderWidth: 1.5,
+    borderColor: Colors.accent,
+  },
+  playingBadge: {
     position: 'absolute',
-    left: 0,
-    top: 12,
-    bottom: 12,
-    width: 3,
-    borderTopRightRadius: Radius.full,
-    borderBottomRightRadius: Radius.full,
+    right: -5,
+    bottom: -5,
+    width: 22,
+    height: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: Colors.background,
+    borderRadius: Radius.full,
     backgroundColor: Colors.accent,
   },
   details: {
     flex: 1,
     minWidth: 0,
-    gap: 2,
+    justifyContent: 'center',
   },
   title: {
     ...Typography.body,
+    fontSize: 16,
+    lineHeight: 21,
     fontWeight: '600',
+    letterSpacing: -0.2,
     color: Colors.text,
   },
-  artist: {
+  metadata: {
     ...Typography.caption,
-    color: Colors.secondary,
-  },
-  playingSlot: {
-    width: 18,
-    alignItems: 'center',
-  },
-  duration: {
-    ...Typography.caption,
-    width: 50,
-    color: Colors.muted,
-    fontVariant: ['tabular-nums'],
-    textAlign: 'right',
-  },
-  currentDuration: {
+    marginTop: 3,
+    fontSize: 11.5,
+    lineHeight: 15,
     color: Colors.secondary,
   },
   pressed: {

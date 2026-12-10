@@ -74,6 +74,9 @@ export const Typography = {
 export const Layout = {
   touchTarget: 44,
   iconStroke: 2,
-  songRowHeight: 66,
-  miniPlayerHeight: 64,
+  songArtworkSize: 58,
+  songRowHeight: 74,
+  songRowGap: 8,
+  miniPlayerArtworkSize: 56,
+  miniPlayerRadius: 21,
 } as const;

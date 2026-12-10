@@ -28,6 +28,16 @@ import { shuffleSongs } from '@/utils/shuffle-songs';
 import { SongSortOptions, sortSongs, type SongSortMode } from '@/utils/sort-songs';
 import type { Song } from '@/types/music';
 
+const SONG_ROW_STRIDE = Layout.songRowHeight + Layout.songRowGap;
+
+function getSongItemLayout(_: ArrayLike<Song> | null | undefined, index: number) {
+  return {
+    length: SONG_ROW_STRIDE,
+    offset: SONG_ROW_STRIDE * index,
+    index,
+  };
+}
+
 export default function HomeScreen() {
   const [query, setQuery] = useState('');
   const [sortMode, setSortMode] = useState<SongSortMode>('nameAsc');
@@ -273,6 +283,7 @@ export default function HomeScreen() {
         <FlatList
           contentContainerStyle={styles.listContent}
           data={filteredSongs}
+          getItemLayout={getSongItemLayout}
           initialNumToRender={12}
           keyboardShouldPersistTaps="handled"
           keyExtractor={(song) => song.id}
@@ -318,7 +329,7 @@ const styles = StyleSheet.create({
   header: {
     width: '100%',
     maxWidth: AppConfig.maxContentWidth,
-    paddingHorizontal: Spacing.lg,
+    paddingHorizontal: 18,
     paddingTop: Spacing.sm,
     paddingBottom: Spacing.sm,
   },
@@ -414,18 +425,19 @@ const styles = StyleSheet.create({
   },
   listContent: {
     flexGrow: 1,
-    paddingBottom: Spacing.sm,
+    paddingHorizontal: 18,
+    paddingBottom: Spacing.xxl,
   },
   songItem: {
     width: '100%',
     maxWidth: AppConfig.maxContentWidth,
     alignSelf: 'center',
+    marginBottom: Layout.songRowGap,
   },
   emptyState: {
     width: '100%',
     maxWidth: AppConfig.maxContentWidth,
     alignSelf: 'center',
-    paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.xxl,
     alignItems: 'center',
   },

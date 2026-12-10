@@ -1,11 +1,11 @@
 import { router } from 'expo-router';
-import { Pause, Play, SkipForward } from 'lucide-react-native';
+import { Pause, Play, Repeat1, Repeat2 } from 'lucide-react-native';
 import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AlbumArtwork } from '@/components/music/album-artwork';
 import { Colors } from '@/constants/colors';
-import { Layout, Radius, Spacing, Typography } from '@/constants/config';
+import { AppConfig, Layout, Radius, Spacing, Typography } from '@/constants/config';
 import {
   usePlaybackActions,
   usePlaybackLibrary,
@@ -13,9 +13,9 @@ import {
 } from '@/hooks/usePlayback';
 
 export const MiniPlayer = memo(function MiniPlayer() {
-  const { currentSong: song, isPlaying, status } = usePlaybackLibrary();
+  const { currentSong: song, isPlaying, repeatMode, status } = usePlaybackLibrary();
   const { duration, position } = usePlaybackProgress();
-  const { skipToNext, togglePlayback } = usePlaybackActions();
+  const { togglePlayback, toggleRepeatMode } = usePlaybackActions();
 
   if (!song) {
     return null;
@@ -24,13 +24,14 @@ export const MiniPlayer = memo(function MiniPlayer() {
   const totalDuration = duration || song.duration || 0;
   const progress = totalDuration > 0 ? Math.min(position / totalDuration, 1) : 0;
   const ready = status === 'ready';
+  const repeatActive = repeatMode !== 'none';
+  const RepeatIcon = repeatMode === 'single' ? Repeat1 : Repeat2;
+  const repeatLabel =
+    repeatMode === 'single' ? 'Repeat one' : repeatMode === 'all' ? 'Repeat all' : 'Repeat off';
 
   return (
     <View style={styles.dock}>
       <View style={styles.card}>
-        <View style={styles.progressTrack}>
-          <View style={[styles.progressFill, { width: `${progress * 100}%` }]} />
-        </View>
         <View style={styles.row}>
           <Pressable
             accessibilityLabel={`Open now playing: ${song.title}`}
@@ -39,7 +40,8 @@ export const MiniPlayer = memo(function MiniPlayer() {
             style={({ pressed }) => [styles.trackButton, pressed && styles.pressed]}>
             <AlbumArtwork
               accessibilityLabel={`${song.title} artwork`}
-              size={44}
+              size={Layout.miniPlayerArtworkSize}
+              style={styles.artwork}
               uri={song.artworkUri}
             />
             <View style={styles.trackDetails}>
@@ -51,25 +53,32 @@ export const MiniPlayer = memo(function MiniPlayer() {
               </Text>
             </View>
           </Pressable>
+
           <Pressable
-            accessibilityLabel="Next track"
+            accessibilityLabel={repeatLabel}
             accessibilityRole="button"
-            accessibilityState={{ disabled: !ready }}
+            accessibilityState={{ disabled: !ready, selected: repeatActive }}
             disabled={!ready}
             hitSlop={4}
-            onPress={() => void skipToNext()}
+            onPress={() => void toggleRepeatMode()}
             style={({ pressed }) => [
               styles.control,
               !ready && styles.disabled,
               pressed && styles.pressed,
             ]}>
-            <SkipForward color={Colors.secondary} size={20} strokeWidth={2} />
+            <RepeatIcon
+              color={repeatActive ? Colors.onAccent : Colors.onAccentMuted}
+              size={19}
+              strokeWidth={2}
+            />
           </Pressable>
+
           <Pressable
             accessibilityLabel={isPlaying ? 'Pause playback' : 'Resume playback'}
             accessibilityRole="button"
             accessibilityState={{ disabled: !ready }}
             disabled={!ready}
+            hitSlop={4}
             onPress={() => void togglePlayback()}
             style={({ pressed }) => [
               styles.playButton,
@@ -77,19 +86,15 @@ export const MiniPlayer = memo(function MiniPlayer() {
               pressed && styles.pressed,
             ]}>
             {isPlaying ? (
-              <Pause
-                color={ready ? Colors.text : Colors.disabled}
-                fill={ready ? Colors.text : Colors.disabled}
-                size={18}
-              />
+              <Pause color={Colors.onAccent} fill={Colors.onAccent} size={17} />
             ) : (
-              <Play
-                color={ready ? Colors.text : Colors.disabled}
-                fill={ready ? Colors.text : Colors.disabled}
-                size={18}
-              />
+              <Play color={Colors.onAccent} fill={Colors.onAccent} size={17} />
             )}
           </Pressable>
+        </View>
+
+        <View style={styles.progressTrack}>
+          <View style={[styles.progressFill, { width: `${progress * 100}%` }]} />
         </View>
       </View>
     </View>
@@ -98,36 +103,28 @@ export const MiniPlayer = memo(function MiniPlayer() {
 
 const styles = StyleSheet.create({
   dock: {
-    paddingHorizontal: Spacing.md,
-    paddingTop: Spacing.sm,
+    paddingHorizontal: 15,
+    paddingTop: Spacing.xs,
     paddingBottom: Spacing.sm,
     backgroundColor: Colors.background,
   },
   card: {
     width: '100%',
-    maxWidth: 560,
+    maxWidth: AppConfig.maxContentWidth,
     alignSelf: 'center',
     overflow: 'hidden',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Colors.border,
-    borderRadius: Radius.lg,
-    backgroundColor: Colors.surface,
-  },
-  progressTrack: {
-    height: 2,
-    backgroundColor: Colors.border,
-  },
-  progressFill: {
-    height: '100%',
-    backgroundColor: Colors.accent,
+    borderColor: Colors.onAccentBorder,
+    borderRadius: Layout.miniPlayerRadius,
+    backgroundColor: Colors.accentDeep,
   },
   row: {
-    minHeight: Layout.miniPlayerHeight,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.xs,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: Spacing.sm,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingTop: Spacing.sm + 2,
+    paddingBottom: Spacing.sm,
   },
   trackButton: {
     flex: 1,
@@ -135,20 +132,30 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.md,
-    paddingRight: Spacing.xs,
+  },
+  artwork: {
+    borderRadius: 12,
+    borderColor: Colors.onAccentBorder,
   },
   trackDetails: {
     flex: 1,
     minWidth: 0,
+    justifyContent: 'center',
     gap: 2,
   },
   title: {
     ...Typography.label,
-    color: Colors.text,
+    fontSize: 15.5,
+    lineHeight: 20,
+    fontWeight: '600',
+    letterSpacing: -0.2,
+    color: Colors.onAccent,
   },
   artist: {
     ...Typography.caption,
-    color: Colors.secondary,
+    fontSize: 11.5,
+    lineHeight: 15,
+    color: Colors.onAccentMuted,
   },
   control: {
     width: Layout.touchTarget,
@@ -162,16 +169,24 @@ const styles = StyleSheet.create({
     height: Layout.touchTarget,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: Colors.onAccentBorder,
     borderRadius: Radius.full,
-    backgroundColor: Colors.accent,
+    backgroundColor: Colors.onAccentFill,
   },
   disabledPlayButton: {
-    borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surfaceRaised,
+    opacity: 0.45,
   },
   disabled: {
     opacity: 0.45,
+  },
+  progressTrack: {
+    height: 3,
+    backgroundColor: Colors.onAccentTrack,
+  },
+  progressFill: {
+    height: '100%',
+    backgroundColor: Colors.onAccent,
   },
   pressed: {
     opacity: 0.7,

@@ -15,8 +15,8 @@ export const Colors = {
 
   // Typography
   text: '#FFFFFF',
-  secondary: '#A1A1AA',
-  muted: '#71717A',
+  secondary: '#A1A1A1',
+  muted: '#777777',
   disabled: '#525252',
 
   // Brand reds
@@ -24,6 +24,13 @@ export const Colors = {
   accentDeep: '#830000',
   accentSoft: 'rgba(188, 2, 2, 0.12)',
   accentBorder: 'rgba(188, 2, 2, 0.38)',
+
+  // Text and controls on deep-red surfaces
+  onAccent: '#FFFFFF',
+  onAccentMuted: 'rgba(255, 255, 255, 0.72)',
+  onAccentBorder: 'rgba(255, 255, 255, 0.16)',
+  onAccentFill: 'rgba(255, 255, 255, 0.16)',
+  onAccentTrack: 'rgba(255, 255, 255, 0.26)',
 
   // Utility
   overlay: 'rgba(0, 0, 0, 0.72)',
