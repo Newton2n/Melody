@@ -13,6 +13,7 @@ export interface PlaybackSnapshot {
   buffered: number;
   isShuffled: boolean;
   repeatMode: RepeatMode;
+  canSkipNext: boolean;
 }
 
 export type PlaybackStatus = 'initializing' | 'ready' | 'error' | 'unsupported';

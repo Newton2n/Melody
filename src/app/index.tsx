@@ -40,7 +40,7 @@ function getSongItemLayout(_: ArrayLike<Song> | null | undefined, index: number)
 
 export default function HomeScreen() {
   const [query, setQuery] = useState('');
-  const [sortMode, setSortMode] = useState<SongSortMode>('nameAsc');
+  const [sortMode, setSortMode] = useState<SongSortMode>('newest');
   const [shuffleOrder, setShuffleOrder] = useState<string[]>([]);
   const [sortMenuVisible, setSortMenuVisible] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
@@ -244,7 +244,7 @@ export default function HomeScreen() {
                 onPress={() => setSortMenuVisible(true)}
                 style={({ pressed }) => [styles.actionButton, pressed && styles.pressed]}>
                 <SlidersHorizontal color={Colors.secondary} size={19} strokeWidth={2} />
-                {sortMode !== 'nameAsc' ? <View style={styles.activeDot} /> : null}
+                {sortMode !== 'newest' ? <View style={styles.activeDot} /> : null}
               </Pressable>
             </View>
           </View>
@@ -299,6 +299,7 @@ export default function HomeScreen() {
           keyExtractor={(song) => song.id}
           ListEmptyComponent={renderListEmpty}
           maxToRenderPerBatch={12}
+          removeClippedSubviews
           refreshControl={
             <RefreshControl
               colors={[Colors.accent]}

@@ -17,6 +17,7 @@ import {
   pause,
   play,
   playQueue,
+  releasePlayback,
   requestMediaNotificationPermission,
   seekTo,
   skipToNext,
@@ -45,6 +46,7 @@ interface PlaybackActions {
 }
 
 interface PlaybackLibraryState {
+  canSkipNext: boolean;
   currentSong: Song | null;
   error: string | null;
   isPlaying: boolean;
@@ -75,6 +77,7 @@ const emptySnapshot: PlaybackSnapshot = {
   buffered: 0,
   isShuffled: false,
   repeatMode: 'none',
+  canSkipNext: false,
 };
 
 const PlaybackActionsContext = createContext<PlaybackActions | null>(null);
@@ -153,6 +156,14 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
     };
   }, [synchronize]);
 
+  // Release the native playlist and its listeners when the provider unmounts
+  // so no sound or player instances outlive the playback session.
+  useEffect(() => {
+    return () => {
+      void releasePlayback();
+    };
+  }, []);
+
   // The native playlist keeps playing while Android suspends the JS thread, so
   // notification/lock-screen controls can change the current track without the
   // app receiving a live event. Resynchronize whenever the app is foregrounded
@@ -230,6 +241,7 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
 
   const libraryState = useMemo<PlaybackLibraryState>(
     () => ({
+      canSkipNext: snapshot.canSkipNext,
       currentSong: snapshot.currentSong,
       error,
       isPlaying: snapshot.playbackState === 'playing' || snapshot.playbackState === 'buffering',
@@ -240,6 +252,7 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
     [
       error,
       notificationWarning,
+      snapshot.canSkipNext,
       snapshot.currentSong,
       snapshot.playbackState,
       snapshot.repeatMode,

@@ -117,6 +117,14 @@ interface QueueListProps {
   queueIndex: number | null;
 }
 
+interface QueueRowProps {
+  current: boolean;
+  index: number;
+  isPlaying: boolean;
+  onSelect: (index: number) => void;
+  song: Song;
+}
+
 const QUEUE_ROW_STRIDE = 58;
 
 function getQueueItemLayout(_: ArrayLike<Song> | null | undefined, index: number) {
@@ -127,6 +135,45 @@ function getQueueItemLayout(_: ArrayLike<Song> | null | undefined, index: number
   };
 }
 
+const QueueRow = memo(function QueueRow({
+  current,
+  index,
+  isPlaying,
+  onSelect,
+  song,
+}: QueueRowProps) {
+  const handlePress = useCallback(() => onSelect(index), [index, onSelect]);
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={handlePress}
+      style={({ pressed }) => [
+        styles.queueItem,
+        current && styles.currentQueueItem,
+        pressed && styles.pressed,
+      ]}>
+      <AlbumArtwork
+        accessibilityLabel={`${song.title} artwork`}
+        albumId={song.albumId}
+        size={40}
+        uri={song.artworkUri}
+      />
+      <View style={styles.queueItemDetails}>
+        <Text numberOfLines={1} style={[styles.queueTitle, current && styles.currentQueueText]}>
+          {song.title}
+        </Text>
+        <Text numberOfLines={1} style={styles.queueArtist}>
+          {song.artist ?? 'Unknown artist'}
+        </Text>
+      </View>
+      {current && isPlaying ? (
+        <AudioLines color={Colors.accent} size={16} strokeWidth={2} />
+      ) : null}
+    </Pressable>
+  );
+});
+
 const QueueList = memo(function QueueList({
   isPlaying,
   onSelect,
@@ -134,40 +181,15 @@ const QueueList = memo(function QueueList({
   queueIndex,
 }: QueueListProps) {
   const renderQueueItem = useCallback(
-    ({ item, index }: ListRenderItemInfo<Song>) => {
-      const current = queueIndex === index;
-
-      return (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => onSelect(index)}
-          style={({ pressed }) => [
-            styles.queueItem,
-            current && styles.currentQueueItem,
-            pressed && styles.pressed,
-          ]}>
-          <AlbumArtwork
-            accessibilityLabel={`${item.title} artwork`}
-            albumId={item.albumId}
-            size={40}
-            uri={item.artworkUri}
-          />
-          <View style={styles.queueItemDetails}>
-            <Text
-              numberOfLines={1}
-              style={[styles.queueTitle, current && styles.currentQueueText]}>
-              {item.title}
-            </Text>
-            <Text numberOfLines={1} style={styles.queueArtist}>
-              {item.artist ?? 'Unknown artist'}
-            </Text>
-          </View>
-          {current && isPlaying ? (
-            <AudioLines color={Colors.accent} size={16} strokeWidth={2} />
-          ) : null}
-        </Pressable>
-      );
-    },
+    ({ item, index }: ListRenderItemInfo<Song>) => (
+      <QueueRow
+        current={queueIndex === index}
+        index={index}
+        isPlaying={isPlaying}
+        onSelect={onSelect}
+        song={item}
+      />
+    ),
     [isPlaying, onSelect, queueIndex],
   );
 
@@ -178,8 +200,9 @@ const QueueList = memo(function QueueList({
       getItemLayout={getQueueItemLayout}
       initialNumToRender={12}
       initialScrollIndex={queueIndex !== null && queueIndex > 0 ? queueIndex : undefined}
-      keyExtractor={(song, index) => `${song.id}-${index}`}
+      keyExtractor={(song) => song.id}
       maxToRenderPerBatch={10}
+      removeClippedSubviews
       renderItem={renderQueueItem}
       showsVerticalScrollIndicator={false}
       style={styles.queueScroll}
@@ -191,7 +214,7 @@ const QueueList = memo(function QueueList({
 
 export default function PlayerScreen() {
   const { width, height } = useWindowDimensions();
-  const { currentSong, error, isPlaying, notificationWarning, repeatMode, status } =
+  const { canSkipNext, currentSong, error, isPlaying, notificationWarning, repeatMode, status } =
     usePlaybackLibrary();
   const { queue, queueIndex, isShuffled } = usePlaybackQueue();
   const {
@@ -212,9 +235,7 @@ export default function PlayerScreen() {
     Math.min(maxArtworkSize, artworkAreaHeight > 0 ? artworkAreaHeight : height * 0.3),
   );
   const disabled = status !== 'ready' || currentSong === null;
-  const atQueueEnd =
-    queueIndex !== null && queue.length > 0 && queueIndex >= queue.length - 1;
-  const nextDisabled = disabled || (atQueueEnd && repeatMode !== 'all');
+  const nextDisabled = disabled || !canSkipNext;
   const statusMessage =
     error ??
     notificationWarning ??
@@ -254,6 +275,22 @@ export default function PlayerScreen() {
     },
     [playQueue, queue],
   );
+
+  const handleNext = useCallback(() => {
+    void skipToNext();
+  }, [skipToNext]);
+  const handlePlayPause = useCallback(() => {
+    void togglePlayback();
+  }, [togglePlayback]);
+  const handlePrevious = useCallback(() => {
+    void skipToPrevious();
+  }, [skipToPrevious]);
+  const handleRepeat = useCallback(() => {
+    void toggleRepeatMode();
+  }, [toggleRepeatMode]);
+  const handleShuffle = useCallback(() => {
+    void toggleShuffle();
+  }, [toggleShuffle]);
 
   const repeatLabel = repeatMode === 'none' ? 'Off' : repeatMode === 'all' ? 'All' : 'One';
 
@@ -324,11 +361,11 @@ export default function PlayerScreen() {
             isPlaying={isPlaying}
             isShuffled={isShuffled}
             nextDisabled={nextDisabled}
-            onNext={() => void skipToNext()}
-            onPlayPause={() => void togglePlayback()}
-            onPrevious={() => void skipToPrevious()}
-            onRepeat={() => void toggleRepeatMode()}
-            onShuffle={() => void toggleShuffle()}
+            onNext={handleNext}
+            onPlayPause={handlePlayPause}
+            onPrevious={handlePrevious}
+            onRepeat={handleRepeat}
+            onShuffle={handleShuffle}
             repeatMode={repeatMode}
             shuffleDisabled={disabled || queue.length < 2}
           />

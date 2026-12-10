@@ -38,7 +38,7 @@ export const AlbumArtwork = memo(function AlbumArtwork({
       {displayedUri ? (
         <Image
           accessibilityLabel={accessibilityLabel}
-          cachePolicy="disk"
+          cachePolicy="memory-disk"
           contentFit="cover"
           onError={() => setFailedUri(displayedUri)}
           recyclingKey={displayedUri}

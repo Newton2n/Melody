@@ -1,4 +1,5 @@
 import { Pause, Play, Repeat1, Repeat2, Shuffle, SkipBack, SkipForward } from 'lucide-react-native';
+import { memo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Colors } from '@/constants/colors';
@@ -19,7 +20,7 @@ interface PlaybackControlsProps {
   onRepeat: () => void;
 }
 
-export function PlaybackControls({
+export const PlaybackControls = memo(function PlaybackControls({
   disabled,
   shuffleDisabled,
   nextDisabled,
@@ -134,7 +135,7 @@ export function PlaybackControls({
       </Pressable>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   container: {

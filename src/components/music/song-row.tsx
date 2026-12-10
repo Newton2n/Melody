@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useCallback } from 'react';
 import { AudioLines } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -26,6 +26,7 @@ export const SongRow = memo(function SongRow({
   onPress,
 }: SongRowProps) {
   const metadata = buildMetadata(song.artist, song.album);
+  const handlePress = useCallback(() => onPress(song), [onPress, song]);
 
   return (
     <Pressable
@@ -33,7 +34,7 @@ export const SongRow = memo(function SongRow({
       accessibilityRole="button"
       accessibilityState={{ selected: isCurrent }}
       android_ripple={{ color: Colors.ripple, borderless: false }}
-      onPress={() => onPress(song)}
+      onPress={handlePress}
       style={({ pressed }) => [
         styles.container,
         isCurrent && styles.currentContainer,
