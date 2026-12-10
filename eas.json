@@ -21,7 +21,7 @@
       "autoIncrement": true,
       "developmentClient": false,
       "android": {
-        "buildType": "app-bundle"
+        "buildType": "apk"
       }
     }
   }
