@@ -1,12 +1,11 @@
 import { memo } from 'react';
-import { AudioLines, Clock3, Play } from 'lucide-react-native';
+import { AudioLines } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AlbumArtwork } from '@/components/music/album-artwork';
 import { Colors } from '@/constants/colors';
 import { AppConfig, Spacing } from '@/constants/config';
 import type { Song } from '@/types/music';
-import { formatDuration } from '@/utils/format-duration';
 
 interface SongRowProps {
   song: Song;
@@ -28,29 +27,18 @@ export const SongRow = memo(function SongRow({
       onPress={onPress}
       style={({ pressed }) => [
         styles.container,
-        isCurrent && styles.current,
         pressed && styles.pressed,
       ]}>
-      <AlbumArtwork size={56} uri={song.artworkUri} />
+      <AlbumArtwork size={60} uri={song.artworkUri} style={styles.artwork} />
       <View style={styles.details}>
         <Text numberOfLines={1} style={[styles.title, isCurrent && styles.currentText]}>
           {song.title}
         </Text>
-        <Text numberOfLines={1} style={styles.artist}>
-          {song.artist ?? 'Unknown artist'}
+        <Text numberOfLines={1} style={styles.metadata}>
+          {[song.artist, song.album].filter(Boolean).join(' · ') || 'Unknown artist'}
         </Text>
       </View>
-      <View style={styles.duration}>
-        {isCurrent ? (
-          isPlaying ? (
-            <AudioLines color={Colors.accent} size={16} />
-          ) : (
-            <Play color={Colors.accent} size={14} fill={Colors.accent} />
-          )
-        ) : null}
-        <Clock3 color={Colors.muted} size={13} />
-        <Text style={styles.durationText}>{formatDuration(song.duration)}</Text>
-      </View>
+      {isCurrent && isPlaying ? <AudioLines color={Colors.accent} size={16} /> : null}
     </Pressable>
   );
 });
@@ -60,43 +48,33 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: AppConfig.maxContentWidth,
     alignSelf: 'center',
-    minHeight: 76,
+    minHeight: 74,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.md,
-    paddingHorizontal: Spacing.xl,
-    paddingVertical: Spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Colors.border,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.xs,
   },
-  current: {
-    backgroundColor: Colors.surface,
+  artwork: {
+    borderRadius: 13,
   },
   details: {
     flex: 1,
+    minWidth: 0,
     gap: Spacing.xs,
   },
   title: {
     color: Colors.text,
-    fontSize: 15,
-    fontWeight: '600',
+    fontSize: 18,
+    fontWeight: '700',
+    letterSpacing: -0.3,
   },
   currentText: {
     color: Colors.accent,
   },
-  artist: {
+  metadata: {
     color: Colors.secondary,
     fontSize: 13,
-  },
-  duration: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-  },
-  durationText: {
-    color: Colors.secondary,
-    fontSize: 12,
-    fontVariant: ['tabular-nums'],
   },
   pressed: {
     opacity: 0.72,

@@ -177,7 +177,7 @@ export async function getPlaybackSnapshot(): Promise<PlaybackSnapshot> {
     duration: status.duration || (queueIndex === null ? 0 : (queue[queueIndex].duration ?? 0)),
     buffered: 0,
     isShuffled,
-    repeatMode: playlist.loop,
+    repeatMode,
   };
 }
 
@@ -346,8 +346,8 @@ export async function toggleShuffle(): Promise<void> {
 export async function toggleRepeatMode(): Promise<void> {
   await initializePlayer();
   const modes: AudioPlaylistLoopMode[] = ['none', 'all', 'single'];
-  const activeMode = playlist?.loop ?? repeatMode;
-  repeatMode = modes[(modes.indexOf(activeMode) + 1) % modes.length];
+  // Expo Audio 58 reads playlist.loop off the main thread on Android.
+  repeatMode = modes[(modes.indexOf(repeatMode) + 1) % modes.length];
   if (playlist) {
     playlist.loop = repeatMode;
   }

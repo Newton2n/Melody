@@ -39,7 +39,10 @@ export function PlaybackControls({
         disabled={shuffleDisabled}
         onPress={onShuffle}
         style={styles.secondaryControl}>
-        <Shuffle color={isShuffled ? Colors.accent : Colors.secondary} size={20} />
+        <Shuffle
+          color={isShuffled ? Colors.playerAccent : Colors.playerSecondary}
+          size={20}
+        />
       </Pressable>
       <Pressable
         accessibilityLabel="Previous track"
@@ -47,7 +50,7 @@ export function PlaybackControls({
         disabled={disabled}
         onPress={onPrevious}
         style={styles.skipControl}>
-        <SkipBack color={Colors.secondary} size={25} fill={Colors.secondary} />
+        <SkipBack color={Colors.playerSecondary} size={25} fill={Colors.playerSecondary} />
       </Pressable>
       <Pressable
         accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
@@ -56,9 +59,9 @@ export function PlaybackControls({
         onPress={onPlayPause}
         style={[styles.playControl, disabled && styles.disabledControl]}>
         {isPlaying ? (
-          <Pause color={Colors.background} size={29} fill={Colors.background} />
+          <Pause color={Colors.playerBackground} size={29} fill={Colors.playerBackground} />
         ) : (
-          <Play color={Colors.background} size={29} fill={Colors.background} />
+          <Play color={Colors.playerBackground} size={29} fill={Colors.playerBackground} />
         )}
       </Pressable>
       <Pressable
@@ -67,7 +70,7 @@ export function PlaybackControls({
         disabled={disabled}
         onPress={onNext}
         style={styles.skipControl}>
-        <SkipForward color={Colors.secondary} size={25} fill={Colors.secondary} />
+        <SkipForward color={Colors.playerSecondary} size={25} fill={Colors.playerSecondary} />
       </Pressable>
       <Pressable
         accessibilityLabel={
@@ -82,7 +85,10 @@ export function PlaybackControls({
         disabled={disabled}
         onPress={onRepeat}
         style={styles.secondaryControl}>
-        <Repeat2 color={repeatMode === 'none' ? Colors.secondary : Colors.accent} size={20} />
+        <Repeat2
+          color={repeatMode === 'none' ? Colors.playerSecondary : Colors.playerAccent}
+          size={20}
+        />
       </Pressable>
     </View>
   );
@@ -114,7 +120,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 34,
-    backgroundColor: Colors.accent,
+    backgroundColor: Colors.playerAccent,
   },
   disabledControl: {
     opacity: 0.55,

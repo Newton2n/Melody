@@ -1,4 +1,4 @@
-import { Stack } from 'expo-router';
+import { Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { StyleSheet, View } from 'react-native';
 
@@ -7,6 +7,8 @@ import { Colors } from '@/constants/colors';
 import { PlaybackProvider } from '@/hooks/usePlayback';
 
 export default function RootLayout() {
+  const pathname = usePathname();
+
   return (
     <PlaybackProvider>
       <View style={styles.root}>
@@ -17,7 +19,7 @@ export default function RootLayout() {
             contentStyle: { backgroundColor: Colors.background },
           }}
         />
-        <MiniPlayer />
+        {pathname !== '/player' ? <MiniPlayer /> : null}
       </View>
     </PlaybackProvider>
   );

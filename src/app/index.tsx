@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { Check, Music2, RefreshCw, Search, Shuffle, SlidersHorizontal, X } from 'lucide-react-native';
+import { Check, Search, Shuffle, SlidersHorizontal, X } from 'lucide-react-native';
 import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -7,6 +7,8 @@ import {
   Linking,
   Modal,
   Pressable,
+  RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -25,8 +27,11 @@ import { shuffleSongs } from '@/utils/shuffle-songs';
 import { SongSortOptions, sortSongs, type SongSortMode } from '@/utils/sort-songs';
 import type { Song } from '@/types/music';
 
+const LibraryCategories = ['Videos', 'Songs', 'Playlists', 'Folders'] as const;
+
 export default function HomeScreen() {
   const [query, setQuery] = useState('');
+  const [searchVisible, setSearchVisible] = useState(false);
   const [sortMode, setSortMode] = useState<SongSortMode>('nameAsc');
   const [shuffleOrder, setShuffleOrder] = useState<string[]>([]);
   const [sortMenuVisible, setSortMenuVisible] = useState(false);
@@ -182,78 +187,105 @@ export default function HomeScreen() {
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.screen}>
         <View style={styles.header}>
-          <View style={styles.brandRow}>
-            <View style={styles.brand}>
-              <Music2 color={Colors.accent} size={19} />
-              <Text style={styles.brandText}>{AppConfig.appName}</Text>
-            </View>
-            <Pressable
-              accessibilityLabel="Refresh music library"
-              accessibilityRole="button"
-              disabled={status === 'loading' || status === 'unsupported'}
-              onPress={refresh}
-              style={({ pressed }) => [styles.refreshButton, pressed && styles.pressed]}>
-              {status === 'loading' ? (
-                <ActivityIndicator color={Colors.accent} size="small" />
-              ) : (
-                <RefreshCw color={Colors.secondary} size={18} />
-              )}
-            </Pressable>
-          </View>
+          <ScrollView
+            contentContainerStyle={styles.categoryList}
+            horizontal
+            showsHorizontalScrollIndicator={false}>
+            {LibraryCategories.map((category, index) => (
+              <View key={category} style={styles.categorySlot}>
+                {index === 1 ? <View style={styles.categoryDivider} /> : null}
+                <View
+                  accessibilityLabel={
+                    category === 'Songs' ? category : `${category}, not available yet`
+                  }
+                  accessibilityRole="tab"
+                  accessibilityState={{
+                    disabled: category !== 'Songs',
+                    selected: category === 'Songs',
+                  }}
+                  accessible
+                  style={[
+                    styles.categoryChip,
+                    category === 'Songs' && styles.selectedCategoryChip,
+                  ]}>
+                  <Text
+                    style={[
+                      styles.categoryText,
+                      category === 'Songs' && styles.selectedCategoryText,
+                    ]}>
+                    {category}
+                  </Text>
+                </View>
+              </View>
+            ))}
+          </ScrollView>
 
-          <View style={styles.titleRow}>
-            <Text style={styles.title}>Songs</Text>
+          <View style={styles.libraryActions}>
             <Text style={styles.songCount}>
               {songs.length} {songs.length === 1 ? 'song' : 'songs'}
             </Text>
-          </View>
-
-          <View style={styles.searchBox}>
-            <Search color={Colors.secondary} size={19} />
-            <TextInput
-              accessibilityLabel="Search songs, artists and albums"
-              autoCapitalize="none"
-              placeholder="Search songs, artists, albums"
-              placeholderTextColor={Colors.muted}
-              returnKeyType="search"
-              style={styles.searchInput}
-              value={query}
-              onChangeText={setQuery}
-            />
-            {query.length > 0 ? (
+            <View style={styles.actionButtons}>
               <Pressable
-                accessibilityLabel="Clear search"
+                accessibilityLabel={searchVisible ? 'Close song search' : 'Search songs'}
                 accessibilityRole="button"
-                hitSlop={8}
-                onPress={() => setQuery('')}
-                style={styles.clearButton}>
-                <X color={Colors.secondary} size={18} />
+                onPress={() => {
+                  setSearchVisible((visible) => !visible);
+                  setQuery('');
+                }}
+                style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}>
+                {searchVisible ? (
+                  <X color={Colors.secondary} size={18} />
+                ) : (
+                  <Search color={Colors.secondary} size={18} />
+                )}
               </Pressable>
-            ) : null}
+              <Pressable
+                accessibilityLabel="Shuffle all songs"
+                accessibilityRole="button"
+                disabled={songs.length === 0}
+                onPress={shuffleAll}
+                style={({ pressed }) => [
+                  styles.iconButton,
+                  songs.length === 0 && styles.disabledButton,
+                  pressed && songs.length > 0 && styles.pressed,
+                ]}>
+                <Shuffle color={Colors.secondary} size={18} />
+              </Pressable>
+              <Pressable
+                accessibilityLabel="Sort songs"
+                accessibilityRole="button"
+                onPress={() => setSortMenuVisible(true)}
+                style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}>
+                <SlidersHorizontal color={Colors.secondary} size={18} />
+              </Pressable>
+            </View>
           </View>
-
-          <View style={styles.headerActions}>
-            <Pressable
-              accessibilityRole="button"
-              disabled={songs.length === 0}
-              onPress={shuffleAll}
-              style={({ pressed }) => [
-                styles.shuffleButton,
-                songs.length === 0 && styles.disabledButton,
-                pressed && songs.length > 0 && styles.pressed,
-              ]}>
-              <Shuffle color={Colors.background} size={17} />
-              <Text style={styles.shuffleText}>Shuffle all</Text>
-            </Pressable>
-            <Pressable
-              accessibilityLabel="Sort songs"
-              accessibilityRole="button"
-              onPress={() => setSortMenuVisible(true)}
-              style={({ pressed }) => [styles.sortButton, pressed && styles.pressed]}>
-              <SlidersHorizontal color={Colors.text} size={17} />
-              <Text style={styles.sortText}>Sort</Text>
-            </Pressable>
-          </View>
+          {searchVisible ? (
+            <View style={styles.searchBox}>
+              <Search color={Colors.secondary} size={18} />
+              <TextInput
+                accessibilityLabel="Search songs, artists and albums"
+                autoCapitalize="none"
+                autoFocus
+                placeholder="Search songs and artists"
+                placeholderTextColor={Colors.muted}
+                returnKeyType="search"
+                style={styles.searchInput}
+                value={query}
+                onChangeText={setQuery}
+              />
+              {query.length > 0 ? (
+                <Pressable
+                  accessibilityLabel="Clear search"
+                  accessibilityRole="button"
+                  hitSlop={8}
+                  onPress={() => setQuery('')}
+                  style={styles.clearButton}>
+                  <X color={Colors.secondary} size={18} />
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
         </View>
 
         <FlatList
@@ -265,6 +297,14 @@ export default function HomeScreen() {
           renderItem={renderSong}
           ListEmptyComponent={renderListEmpty}
           contentContainerStyle={styles.listContent}
+          refreshControl={
+            <RefreshControl
+              colors={[Colors.accent]}
+              onRefresh={refresh}
+              refreshing={status === 'loading'}
+              tintColor={Colors.accent}
+            />
+          }
           showsVerticalScrollIndicator={false}
           style={styles.list}
           updateCellsBatchingPeriod={50}
@@ -349,60 +389,75 @@ const styles = StyleSheet.create({
   header: {
     width: '100%',
     maxWidth: AppConfig.maxContentWidth,
-    paddingHorizontal: Spacing.xl,
-    paddingTop: Spacing.md,
-    paddingBottom: Spacing.md,
+    paddingHorizontal: Spacing.md,
+    paddingTop: Spacing.sm,
+    paddingBottom: Spacing.xs,
   },
-  brandRow: {
-    height: 36,
+  categoryList: {
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: Spacing.xs,
+  },
+  categorySlot: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  categoryDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 26,
+    marginRight: 6,
+    backgroundColor: Colors.muted,
+  },
+  categoryChip: {
+    minHeight: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.md,
+    borderRadius: 22,
+    backgroundColor: Colors.surface,
+  },
+  selectedCategoryChip: {
+    backgroundColor: Colors.accent,
+  },
+  categoryText: {
+    color: Colors.secondary,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  selectedCategoryText: {
+    color: Colors.text,
+  },
+  libraryActions: {
+    minHeight: 42,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-  },
-  brand: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
-  brandText: {
-    color: Colors.text,
-    fontSize: 17,
-    fontWeight: '700',
-    letterSpacing: 0.2,
-  },
-  refreshButton: {
-    width: 40,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 20,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: Spacing.md,
-    marginTop: Spacing.lg,
-    marginBottom: Spacing.md,
-  },
-  title: {
-    color: Colors.text,
-    fontSize: 32,
-    fontWeight: '700',
-    letterSpacing: -0.8,
+    marginTop: Spacing.xs,
   },
   songCount: {
     color: Colors.secondary,
     fontSize: 13,
   },
-  searchBox: {
-    height: 50,
+  actionButtons: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.md,
-    paddingHorizontal: Spacing.lg,
-    borderRadius: 15,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    gap: Spacing.xs,
+  },
+  iconButton: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 18,
+  },
+  searchBox: {
+    height: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    marginTop: Spacing.xs,
+    borderRadius: 22,
     backgroundColor: Colors.surface,
   },
   searchInput: {
@@ -417,43 +472,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  headerActions: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-    marginTop: Spacing.md,
-  },
-  shuffleButton: {
-    minHeight: 42,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.sm,
-    paddingHorizontal: Spacing.lg,
-    borderRadius: 22,
-    backgroundColor: Colors.accent,
-  },
-  shuffleText: {
-    color: Colors.background,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  sortButton: {
-    minHeight: 42,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.sm,
-    paddingHorizontal: Spacing.lg,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 22,
-    backgroundColor: Colors.surface,
-  },
-  sortText: {
-    color: Colors.text,
-    fontSize: 13,
-    fontWeight: '600',
-  },
   disabledButton: {
     opacity: 0.45,
   },
@@ -463,12 +481,11 @@ const styles = StyleSheet.create({
   },
   listContent: {
     alignItems: 'center',
-    paddingBottom: Spacing.md,
+    paddingBottom: Spacing.sm,
   },
   songItem: {
     width: '100%',
     maxWidth: AppConfig.maxContentWidth,
-    paddingHorizontal: Spacing.xl,
   },
   emptyState: {
     width: '100%',
