@@ -113,6 +113,7 @@ const PlayerProgress = memo(function PlayerProgress({ disabled }: PlayerProgress
 interface QueueListProps {
   isPlaying: boolean;
   onSelect: (index: number) => void;
+  order: number[] | null;
   queue: Song[];
   queueIndex: number | null;
 }
@@ -127,7 +128,7 @@ interface QueueRowProps {
 
 const QUEUE_ROW_STRIDE = 58;
 
-function getQueueItemLayout(_: ArrayLike<Song> | null | undefined, index: number) {
+function getQueueItemLayout(_: ArrayLike<Song | number> | null | undefined, index: number) {
   return {
     length: QUEUE_ROW_STRIDE,
     offset: QUEUE_ROW_STRIDE * index,
@@ -177,30 +178,41 @@ const QueueRow = memo(function QueueRow({
 const QueueList = memo(function QueueList({
   isPlaying,
   onSelect,
+  order,
   queue,
   queueIndex,
 }: QueueListProps) {
   const renderQueueItem = useCallback(
-    ({ item, index }: ListRenderItemInfo<Song>) => (
-      <QueueRow
-        current={queueIndex === index}
-        index={index}
-        isPlaying={isPlaying}
-        onSelect={onSelect}
-        song={item}
-      />
-    ),
-    [isPlaying, onSelect, queueIndex],
+    ({ item, index }: ListRenderItemInfo<Song | number>) => {
+      const itemQueueIndex = typeof item === 'number' ? item : index;
+      const song = typeof item === 'number' ? queue[item] : item;
+      if (!song) {
+        return null;
+      }
+
+      return (
+        <QueueRow
+          current={itemQueueIndex === queueIndex}
+          index={itemQueueIndex}
+          isPlaying={isPlaying}
+          onSelect={onSelect}
+          song={song}
+        />
+      );
+    },
+    [isPlaying, onSelect, queue, queueIndex],
   );
 
   return (
     <FlatList
       contentContainerStyle={styles.queueContent}
-      data={queue}
+      data={order ?? queue}
       getItemLayout={getQueueItemLayout}
       initialNumToRender={12}
       initialScrollIndex={queueIndex !== null && queueIndex > 0 ? queueIndex : undefined}
-      keyExtractor={(song) => song.id}
+      keyExtractor={(item) =>
+        typeof item === 'number' ? (queue[item]?.id ?? String(item)) : item.id
+      }
       maxToRenderPerBatch={10}
       removeClippedSubviews
       renderItem={renderQueueItem}
@@ -216,7 +228,7 @@ export default function PlayerScreen() {
   const { width, height } = useWindowDimensions();
   const { canSkipNext, currentSong, error, isPlaying, notificationWarning, repeatMode, status } =
     usePlaybackLibrary();
-  const { queue, queueIndex, isShuffled } = usePlaybackQueue();
+  const { queue, queueIndex, queueOrder, isShuffled } = usePlaybackQueue();
   const {
     playQueue,
     skipToNext,
@@ -374,7 +386,7 @@ export default function PlayerScreen() {
             <Text numberOfLines={1} style={styles.queueSummary}>
               {queueIndex === null
                 ? 'Your music, on this device'
-                : `Track ${queueIndex + 1} of ${queue.length}`}
+                : `Track ${(queueOrder?.indexOf(queueIndex) ?? queueIndex) + 1} of ${queue.length}`}
             </Text>
             <Pressable
               accessibilityLabel={`Open queue, ${queue.length} tracks`}
@@ -468,6 +480,7 @@ export default function PlayerScreen() {
           <QueueList
             isPlaying={isPlaying}
             onSelect={selectQueueItem}
+            order={queueOrder}
             queue={queue}
             queueIndex={queueIndex}
           />

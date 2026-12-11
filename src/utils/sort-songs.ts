@@ -18,21 +18,19 @@ const titleCollator = new Intl.Collator(undefined, {
 export function sortSongs(
   songs: Song[],
   mode: SongSortMode,
-  shuffleOrder: string[] = [],
+  shuffleOrder: number[] = [],
 ): Song[] {
-  const indexedSongs = songs.map((song, index) => ({ song, index }));
-
   if (mode === 'shuffle') {
-    const positions = new Map(shuffleOrder.map((id, index) => [id, index]));
-    return indexedSongs
-      .sort(
-        (first, second) =>
-          (positions.get(first.song.id) ?? Number.MAX_SAFE_INTEGER) -
-            (positions.get(second.song.id) ?? Number.MAX_SAFE_INTEGER) ||
-          first.index - second.index,
-      )
-      .map(({ song }) => song);
+    if (shuffleOrder.length !== songs.length) {
+      return songs;
+    }
+
+    return shuffleOrder
+      .map((index) => songs[index])
+      .filter((song): song is Song => song !== undefined);
   }
+
+  const indexedSongs = songs.map((song, index) => ({ song, index }));
 
   if (mode === 'nameAsc' || mode === 'nameDesc') {
     const direction = mode === 'nameAsc' ? 1 : -1;

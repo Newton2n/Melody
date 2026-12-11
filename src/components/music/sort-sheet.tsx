@@ -1,8 +1,8 @@
 import {
   ArrowDownAZ,
-  ArrowUpAZ,
+  ArrowDownZA,
   CalendarArrowDown,
-  CalendarDays,
+  CalendarArrowUp,
   Check,
   Shuffle,
 } from 'lucide-react-native';
@@ -13,12 +13,12 @@ import { Colors } from '@/constants/colors';
 import { Layout, Radius, Spacing, Typography } from '@/constants/config';
 import { SongSortOptions, type SongSortMode } from '@/utils/sort-songs';
 
-const SortIcons = {
+export const SortIcons = {
   shuffle: Shuffle,
   nameAsc: ArrowDownAZ,
-  nameDesc: ArrowUpAZ,
+  nameDesc: ArrowDownZA,
   newest: CalendarArrowDown,
-  oldest: CalendarDays,
+  oldest: CalendarArrowUp,
 } as const;
 
 interface SortSheetProps {
