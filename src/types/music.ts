@@ -1,3 +1,5 @@
+export type SongSource = 'local' | 'online';
+
 export interface Song {
   id: string;
   uri: string;
@@ -9,4 +11,5 @@ export interface Song {
   duration: number | null;
   artworkUri: string | null;
   dateAdded: number | null;
+  source?: SongSource;
 }

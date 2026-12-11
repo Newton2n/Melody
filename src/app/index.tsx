@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { Image } from 'expo-image';
-import { Search, SlidersHorizontal, X } from 'lucide-react-native';
+import { Disc3, Search, SlidersHorizontal, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
@@ -23,6 +23,7 @@ import { SortIcons, SortSheet } from '@/components/music/sort-sheet';
 import { Colors } from '@/constants/colors';
 import { AppConfig, Layout, Radius, Spacing, Typography } from '@/constants/config';
 import { useMusicLibrary } from '@/hooks/useMusicLibrary';
+import { useOnlineMusic } from '@/hooks/useOnlineMusic';
 import { usePlaybackActions, usePlaybackLibrary } from '@/hooks/usePlayback';
 import { getCachedAlbumArtwork } from '@/services/album-artwork';
 import { preloadRestoredPlayback, restoreLastPlayed } from '@/services/audio-player';
@@ -43,13 +44,27 @@ function getSongItemLayout(_: ArrayLike<Song> | null | undefined, index: number)
 }
 
 export default function HomeScreen() {
+  const [libraryMode, setLibraryMode] = useState<'offline' | 'online'>('offline');
   const [query, setQuery] = useState('');
   const [sortMode, setSortMode] = useState<SongSortMode>('newest');
   const [shuffleOrder, setShuffleOrder] = useState<number[]>([]);
   const [sortMenuVisible, setSortMenuVisible] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
   const searchInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const isOnline = libraryMode === 'online';
   const { songs, status, error, canAskAgain, refresh, requestPermission } = useMusicLibrary();
+  const {
+    tracks: onlineTracks,
+    status: onlineStatus,
+    error: onlineError,
+    hasMore: onlineHasMore,
+    feedMode,
+    setFeedMode,
+    verifiedOnly,
+    setVerifiedOnly,
+    refresh: refreshOnline,
+    loadMore: loadMoreOnline,
+  } = useOnlineMusic(isOnline, query);
   const { currentSong, isPlaying } = usePlaybackLibrary();
   const { playQueue, warmUp } = usePlaybackActions();
   const currentSongId = currentSong?.id;
@@ -85,6 +100,7 @@ export default function HomeScreen() {
 
     return sortedSongs.filter((song) => searchIndex.get(song.id)?.includes(search));
   }, [query, searchIndex, sortedSongs]);
+  const displayedSongs = isOnline ? onlineTracks : filteredSongs;
 
   const hasMissingDateAdded = useMemo(
     () => songs.some((song) => song.dateAdded === null),
@@ -112,12 +128,8 @@ export default function HomeScreen() {
         }
         const didRestore = await restoreLastPlayed(songs, saved);
         if (active && didRestore) {
-          requestIdleCallback(() => {
-            if (active) {
-              void preloadRestoredPlayback().catch((preloadError: unknown) => {
-                console.warn('Could not preload the restored track.', preloadError);
-              });
-            }
+          void preloadRestoredPlayback().catch((preloadError: unknown) => {
+            console.warn('Could not preload the restored track.', preloadError);
           });
         } else if (active) {
           warmUp(songs);
@@ -134,7 +146,7 @@ export default function HomeScreen() {
   // Warm the image cache for the songs the current filter shows first.
   useEffect(() => {
     const uris: string[] = [];
-    for (const song of filteredSongs.slice(0, ARTWORK_PREFETCH_COUNT)) {
+    for (const song of displayedSongs.slice(0, ARTWORK_PREFETCH_COUNT)) {
       const artworkUri = song.artworkUri ?? getCachedAlbumArtwork(song.albumId);
       if (artworkUri && !prefetchedArtworkUris.current.has(artworkUri)) {
         prefetchedArtworkUris.current.add(artworkUri);
@@ -144,7 +156,7 @@ export default function HomeScreen() {
     if (uris.length > 0) {
       void Image.prefetch(uris, 'memory-disk');
     }
-  }, [filteredSongs]);
+  }, [displayedSongs]);
 
   const currentSortLabel =
     SongSortOptions.find((option) => option.value === sortMode)?.label ?? 'Name: A to Z';
@@ -152,6 +164,15 @@ export default function HomeScreen() {
 
   const playSong = useCallback(
     (song: Song) => {
+      if (isOnline) {
+        const index = onlineTracks.findIndex((onlineSong) => onlineSong.id === song.id);
+        if (index >= 0) {
+          void playQueue(onlineTracks, index);
+          router.navigate('/player');
+        }
+        return;
+      }
+
       const index =
         sortMode === 'shuffle'
           ? songs.findIndex((librarySong) => librarySong.id === song.id)
@@ -165,7 +186,7 @@ export default function HomeScreen() {
         router.navigate('/player');
       }
     },
-    [activeShuffleOrder, playQueue, songs, sortMode, sortedSongs],
+    [activeShuffleOrder, isOnline, onlineTracks, playQueue, songs, sortMode, sortedSongs],
   );
 
   const chooseSortMode = useCallback(
@@ -210,6 +231,57 @@ export default function HomeScreen() {
   );
 
   const renderEmptyState = useCallback(() => {
+    if (isOnline) {
+      if (onlineStatus === 'loading' || onlineStatus === 'idle') {
+        return (
+          <View style={styles.statusBox}>
+            <ActivityIndicator color={Colors.accent} />
+            <Text style={styles.statusText}>Loading online music…</Text>
+          </View>
+        );
+      }
+
+      if (onlineStatus === 'error') {
+        return (
+          <View style={styles.statusBox}>
+            <EmptyLibraryState
+              title="Could not load online music"
+              message={onlineError ?? 'Please try again.'}
+            />
+            <Pressable
+              accessibilityRole="button"
+              onPress={refreshOnline}
+              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
+              <Text style={styles.primaryButtonText}>Try again</Text>
+            </Pressable>
+          </View>
+        );
+      }
+
+      return (
+        <View style={styles.statusBox}>
+          <EmptyLibraryState
+            title={query.trim() ? 'No matching tracks' : 'No tracks matched filters'}
+            message={
+              verifiedOnly
+                ? 'Showing full-length tracks from verified artists. Turn off "Verified artists" to see all results.'
+                : query.trim()
+                  ? 'Try another song title or artist.'
+                  : 'Pull down to refresh.'
+            }
+          />
+          {verifiedOnly ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setVerifiedOnly(false)}
+              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
+              <Text style={styles.primaryButtonText}>Show all</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      );
+    }
+
     if (status === 'loading') {
       return (
         <View style={styles.statusBox}>
@@ -274,7 +346,20 @@ export default function HomeScreen() {
         }
       />
     );
-  }, [canAskAgain, error, query, refresh, requestPermission, status]);
+  }, [
+    canAskAgain,
+    error,
+    isOnline,
+    onlineError,
+    onlineStatus,
+    query,
+    refresh,
+    refreshOnline,
+    requestPermission,
+    setVerifiedOnly,
+    status,
+    verifiedOnly,
+  ]);
 
   const renderListEmpty = useCallback(
     () => <View style={styles.emptyState}>{renderEmptyState()}</View>,
@@ -296,25 +381,65 @@ export default function HomeScreen() {
             </View>
             <View style={styles.topActions}>
               <Pressable
-                accessibilityLabel={`Cycle sort order, currently ${currentSortLabel}`}
+                accessibilityLabel="Open DJ Studio"
                 accessibilityRole="button"
-                onPress={cycleSortMode}
+                onPress={() => router.navigate('/dj')}
                 style={({ pressed }) => [styles.actionButton, pressed && styles.pressed]}>
-                <ActiveSortIcon
-                  color={sortMode === 'shuffle' ? Colors.accent : Colors.secondary}
-                  size={19}
-                  strokeWidth={2}
-                />
+                <Disc3 color={Colors.accent} size={19} strokeWidth={2} />
               </Pressable>
-              <Pressable
-                accessibilityLabel={`Sort songs, currently ${currentSortLabel}`}
-                accessibilityRole="button"
-                onPress={() => setSortMenuVisible(true)}
-                style={({ pressed }) => [styles.actionButton, pressed && styles.pressed]}>
-                <SlidersHorizontal color={Colors.secondary} size={19} strokeWidth={2} />
-                {sortMode !== 'newest' ? <View style={styles.activeDot} /> : null}
-              </Pressable>
+              {!isOnline ? (
+                <>
+                  <Pressable
+                    accessibilityLabel={`Cycle sort order, currently ${currentSortLabel}`}
+                    accessibilityRole="button"
+                    onPress={cycleSortMode}
+                    style={({ pressed }) => [styles.actionButton, pressed && styles.pressed]}>
+                    <ActiveSortIcon
+                      color={sortMode === 'shuffle' ? Colors.accent : Colors.secondary}
+                      size={19}
+                      strokeWidth={2}
+                    />
+                  </Pressable>
+                  <Pressable
+                    accessibilityLabel={`Sort songs, currently ${currentSortLabel}`}
+                    accessibilityRole="button"
+                    onPress={() => setSortMenuVisible(true)}
+                    style={({ pressed }) => [styles.actionButton, pressed && styles.pressed]}>
+                    <SlidersHorizontal color={Colors.secondary} size={19} strokeWidth={2} />
+                    {sortMode !== 'newest' ? <View style={styles.activeDot} /> : null}
+                  </Pressable>
+                </>
+              ) : null}
             </View>
+          </View>
+
+          <View accessibilityRole="tablist" style={styles.modeSwitch}>
+            <Pressable
+              accessibilityRole="tab"
+              accessibilityState={{ selected: !isOnline }}
+              onPress={() => setLibraryMode('offline')}
+              style={({ pressed }) => [
+                styles.modeOption,
+                !isOnline && styles.modeOptionActive,
+                pressed && styles.pressed,
+              ]}>
+              <Text style={[styles.modeOptionText, !isOnline && styles.modeOptionTextActive]}>
+                Offline
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="tab"
+              accessibilityState={{ selected: isOnline }}
+              onPress={() => setLibraryMode('online')}
+              style={({ pressed }) => [
+                styles.modeOption,
+                isOnline && styles.modeOptionActive,
+                pressed && styles.pressed,
+              ]}>
+              <Text style={[styles.modeOptionText, isOnline && styles.modeOptionTextActive]}>
+                Online
+              </Text>
+            </Pressable>
           </View>
 
           <Pressable
@@ -327,12 +452,16 @@ export default function HomeScreen() {
             />
             <TextInput
               ref={searchInputRef}
-              accessibilityLabel="Search songs, artists and albums"
+              accessibilityLabel={
+                isOnline ? 'Search online songs and artists' : 'Search songs, artists and albums'
+              }
               autoCapitalize="none"
               onBlur={() => setSearchFocused(false)}
               onChangeText={setQuery}
               onFocus={() => setSearchFocused(true)}
-              placeholder="Search songs, artists, albums"
+              placeholder={
+                isOnline ? 'Search online songs, artists' : 'Search songs, artists, albums'
+              }
               placeholderTextColor={Colors.muted}
               returnKeyType="search"
               selectionColor={Colors.accent}
@@ -351,31 +480,116 @@ export default function HomeScreen() {
             ) : null}
           </Pressable>
 
+          {isOnline ? (
+            <View style={styles.onlineFilterRow}>
+              <View style={styles.onlineChipsGroup}>
+                {!query.trim() ? (
+                  <>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: feedMode === 'trending' }}
+                      onPress={() => setFeedMode('trending')}
+                      style={({ pressed }) => [
+                        styles.filterChip,
+                        feedMode === 'trending' && styles.filterChipActive,
+                        pressed && styles.pressed,
+                      ]}>
+                      <Text
+                        style={[
+                          styles.filterChipText,
+                          feedMode === 'trending' && styles.filterChipTextActive,
+                        ]}>
+                        Trending
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: feedMode === 'new' }}
+                      onPress={() => setFeedMode('new')}
+                      style={({ pressed }) => [
+                        styles.filterChip,
+                        feedMode === 'new' && styles.filterChipActive,
+                        pressed && styles.pressed,
+                      ]}>
+                      <Text
+                        style={[
+                          styles.filterChipText,
+                          feedMode === 'new' && styles.filterChipTextActive,
+                        ]}>
+                        New
+                      </Text>
+                    </Pressable>
+                  </>
+                ) : null}
+              </View>
+              <Pressable
+                accessibilityRole="switch"
+                accessibilityState={{ checked: verifiedOnly }}
+                onPress={() => setVerifiedOnly((prev) => !prev)}
+                style={({ pressed }) => [
+                  styles.filterChip,
+                  verifiedOnly && styles.filterChipActive,
+                  pressed && styles.pressed,
+                ]}>
+                <Text
+                  style={[
+                    styles.filterChipText,
+                    verifiedOnly && styles.filterChipTextActive,
+                  ]}>
+                  Verified artists
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
+
           <View style={styles.sectionRow}>
-            <SectionHeading title="Songs" />
+            <SectionHeading
+              title={
+                isOnline
+                  ? query.trim()
+                    ? 'Results'
+                    : feedMode === 'new'
+                      ? 'New'
+                      : 'Trending'
+                  : 'Songs'
+              }
+            />
             <Text style={styles.songCount}>
-              {filteredSongs.length.toLocaleString()}
-              {query ? ` of ${songs.length.toLocaleString()}` : ''}{' '}
-              {songs.length === 1 ? 'song' : 'songs'}
+              {isOnline
+                ? `${onlineTracks.length.toLocaleString()} ${
+                    onlineTracks.length === 1 ? 'track' : 'tracks'
+                  }${onlineHasMore ? '+' : ''}`
+                : `${filteredSongs.length.toLocaleString()}${
+                    query ? ` of ${songs.length.toLocaleString()}` : ''
+                  } ${songs.length === 1 ? 'song' : 'songs'}`}
             </Text>
           </View>
         </View>
 
         <FlatList
           contentContainerStyle={styles.listContent}
-          data={filteredSongs}
+          data={displayedSongs}
           getItemLayout={getSongItemLayout}
           initialNumToRender={12}
           keyboardShouldPersistTaps="handled"
           keyExtractor={(song) => song.id}
           ListEmptyComponent={renderListEmpty}
+          ListFooterComponent={
+            isOnline && onlineStatus === 'loadingMore' ? (
+              <View style={styles.footerLoader}>
+                <ActivityIndicator color={Colors.accent} />
+              </View>
+            ) : undefined
+          }
           maxToRenderPerBatch={12}
+          onEndReached={isOnline ? loadMoreOnline : undefined}
+          onEndReachedThreshold={0.4}
           refreshControl={
             <RefreshControl
               colors={[Colors.accent]}
-              onRefresh={refresh}
+              onRefresh={isOnline ? refreshOnline : refresh}
               progressBackgroundColor={Colors.surface}
-              refreshing={status === 'loading'}
+              refreshing={isOnline ? onlineStatus === 'loading' : status === 'loading'}
               tintColor={Colors.accent}
             />
           }
@@ -463,6 +677,67 @@ const styles = StyleSheet.create({
     borderRadius: Radius.full,
     backgroundColor: Colors.accent,
   },
+  modeSwitch: {
+    flexDirection: 'row',
+    padding: 3,
+    marginBottom: Spacing.sm,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.surface,
+    gap: 4,
+  },
+  modeOption: {
+    flex: 1,
+    minHeight: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: Radius.sm,
+  },
+  modeOptionActive: {
+    backgroundColor: Colors.accent,
+  },
+  modeOptionText: {
+    ...Typography.label,
+    color: Colors.secondary,
+  },
+  modeOptionTextActive: {
+    color: Colors.onAccent,
+  },
+  onlineFilterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: Spacing.sm,
+    gap: Spacing.sm,
+  },
+  onlineChipsGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  filterChip: {
+    minHeight: 32,
+    paddingHorizontal: Spacing.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: Radius.full,
+    backgroundColor: Colors.surface,
+  },
+  filterChipActive: {
+    borderColor: Colors.accentBorder,
+    backgroundColor: Colors.accentSoft,
+  },
+  filterChipText: {
+    ...Typography.caption,
+    fontWeight: '600',
+    color: Colors.secondary,
+  },
+  filterChipTextActive: {
+    color: Colors.accent,
+  },
   searchBox: {
     height: 44,
     flexDirection: 'row',
@@ -523,6 +798,10 @@ const styles = StyleSheet.create({
     maxWidth: AppConfig.maxContentWidth,
     alignSelf: 'center',
     paddingTop: Spacing.xxl,
+    alignItems: 'center',
+  },
+  footerLoader: {
+    paddingVertical: Spacing.lg,
     alignItems: 'center',
   },
   statusBox: {

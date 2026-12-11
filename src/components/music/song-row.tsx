@@ -12,6 +12,7 @@ interface SongRowProps {
   song: Song;
   isCurrent?: boolean;
   isPlaying?: boolean;
+  fontScale?: number;
   onPress: (song: Song) => void;
 }
 
@@ -23,6 +24,7 @@ export const SongRow = memo(function SongRow({
   song,
   isCurrent = false,
   isPlaying = false,
+  fontScale = 1,
   onPress,
 }: SongRowProps) {
   const metadata = buildMetadata(song.artist, song.album);
@@ -57,10 +59,16 @@ export const SongRow = memo(function SongRow({
       </View>
 
       <View style={styles.details}>
-        <Text ellipsizeMode="tail" numberOfLines={1} style={styles.title}>
+        <Text
+          ellipsizeMode="tail"
+          numberOfLines={1}
+          style={[styles.title, { lineHeight: 21 * fontScale }]}>
           {song.title}
         </Text>
-        <Text ellipsizeMode="tail" numberOfLines={1} style={styles.metadata}>
+        <Text
+          ellipsizeMode="tail"
+          numberOfLines={1}
+          style={[styles.metadata, { lineHeight: 15 * fontScale }]}>
           {metadata}
         </Text>
       </View>

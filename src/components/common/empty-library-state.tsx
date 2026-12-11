@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { Colors } from '@/constants/colors';
 import { Radius, Spacing, Typography } from '@/constants/config';
@@ -10,6 +10,8 @@ interface EmptyLibraryStateProps {
 }
 
 export function EmptyLibraryState({ title, message }: EmptyLibraryStateProps) {
+  const { fontScale } = useWindowDimensions();
+
   return (
     <View style={styles.container}>
       <View style={styles.logoFrame}>
@@ -19,8 +21,8 @@ export function EmptyLibraryState({ title, message }: EmptyLibraryStateProps) {
           style={styles.logo}
         />
       </View>
-      <Text style={styles.title}>{title}</Text>
-      <Text style={styles.message}>{message}</Text>
+      <Text style={[styles.title, { lineHeight: 26 * fontScale }]}>{title}</Text>
+      <Text style={[styles.message, { lineHeight: 21 * fontScale }]}>{message}</Text>
     </View>
   );
 }

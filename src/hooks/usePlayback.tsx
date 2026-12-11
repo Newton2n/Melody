@@ -55,6 +55,7 @@ interface PlaybackLibraryState {
   canSkipNext: boolean;
   currentSong: Song | null;
   error: string | null;
+  isBuffering: boolean;
   isPlaying: boolean;
   notificationWarning: string | null;
   repeatMode: PlaybackSnapshot['repeatMode'];
@@ -311,6 +312,7 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
       canSkipNext: snapshot.canSkipNext,
       currentSong: snapshot.currentSong,
       error,
+      isBuffering: snapshot.playbackState === 'buffering',
       isPlaying: snapshot.playbackState === 'playing' || snapshot.playbackState === 'buffering',
       notificationWarning,
       repeatMode: snapshot.repeatMode,
