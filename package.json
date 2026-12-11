@@ -41,6 +41,9 @@
   "private": true,
   "expo": {
     "autolinking": {
+      "buildFromSource": [
+        "expo-audio"
+      ],
       "exclude": [
         "react-native-reanimated",
         "react-native-worklets",
