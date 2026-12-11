@@ -222,9 +222,10 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
     async (action: () => Promise<void>) => {
       // Any explicit playback action restarts the paused-release countdown.
       cancelIdleStop();
-      setError(null);
       try {
-        await action();
+        const operation = action();
+        setError(null);
+        await operation;
         await synchronize();
       } catch (actionError) {
         setError(actionError instanceof Error ? actionError.message : 'Playback action failed.');
@@ -295,21 +296,7 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
       seekTo: (position: number) => runPlayerAction(() => seekTo(position)),
       toggleShuffle: () => runPlayerAction(toggleShuffle),
       toggleRepeatMode: () => runPlayerAction(toggleRepeatMode),
-      stopAndRelease: async () => {
-        let songs: Song[] = [];
-        try {
-          songs = (await getPlaybackSnapshot()).queue;
-        } catch {
-          // Without a queue the player is simply rebuilt on the next tap.
-        }
-        await runPlayerAction(stopAndRelease);
-        if (songs.length > 0) {
-          // Rebuild the native playlist now so the next tap stays fast.
-          void warmUpPlayer(songs).catch(() => {
-            // A failed warm-up only means the next tap pays for player creation.
-          });
-        }
-      },
+      stopAndRelease: () => runPlayerAction(stopAndRelease),
       warmUp: (songs: Song[]) => {
         void warmUpPlayer(songs).catch((warmUpError: unknown) => {
           console.warn('Could not pre-create the audio player.', warmUpError);

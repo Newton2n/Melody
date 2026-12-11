@@ -25,7 +25,7 @@ import { AppConfig, Layout, Radius, Spacing, Typography } from '@/constants/conf
 import { useMusicLibrary } from '@/hooks/useMusicLibrary';
 import { usePlaybackActions, usePlaybackLibrary } from '@/hooks/usePlayback';
 import { getCachedAlbumArtwork } from '@/services/album-artwork';
-import { restoreLastPlayed } from '@/services/audio-player';
+import { preloadRestoredPlayback, restoreLastPlayed } from '@/services/audio-player';
 import { readLastPlayed, setHomeFilter } from '@/services/last-played';
 import { shuffleIndices } from '@/utils/shuffle-songs';
 import { SongSortOptions, sortSongs, type SongSortMode } from '@/utils/sort-songs';
@@ -111,7 +111,15 @@ export default function HomeScreen() {
           setHomeFilter(saved.filter);
         }
         const didRestore = await restoreLastPlayed(songs, saved);
-        if (active && !didRestore) {
+        if (active && didRestore) {
+          requestIdleCallback(() => {
+            if (active) {
+              void preloadRestoredPlayback().catch((preloadError: unknown) => {
+                console.warn('Could not preload the restored track.', preloadError);
+              });
+            }
+          });
+        } else if (active) {
           warmUp(songs);
         }
       })();
