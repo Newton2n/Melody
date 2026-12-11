@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { Image } from 'expo-image';
 import { Search, SlidersHorizontal, X } from 'lucide-react-native';
-import { useCallback, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -24,11 +24,15 @@ import { Colors } from '@/constants/colors';
 import { AppConfig, Layout, Radius, Spacing, Typography } from '@/constants/config';
 import { useMusicLibrary } from '@/hooks/useMusicLibrary';
 import { usePlaybackActions, usePlaybackLibrary } from '@/hooks/usePlayback';
+import { getCachedAlbumArtwork } from '@/services/album-artwork';
+import { preloadRestoredPlayback, restoreLastPlayed } from '@/services/audio-player';
+import { readLastPlayed, setHomeFilter } from '@/services/last-played';
 import { shuffleIndices } from '@/utils/shuffle-songs';
 import { SongSortOptions, sortSongs, type SongSortMode } from '@/utils/sort-songs';
 import type { Song } from '@/types/music';
 
 const SONG_ROW_STRIDE = Layout.songRowHeight + Layout.songRowGap;
+const ARTWORK_PREFETCH_COUNT = 20;
 
 function getSongItemLayout(_: ArrayLike<Song> | null | undefined, index: number) {
   return {
@@ -47,8 +51,9 @@ export default function HomeScreen() {
   const searchInputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const { songs, status, error, canAskAgain, refresh, requestPermission } = useMusicLibrary();
   const { currentSong, isPlaying } = usePlaybackLibrary();
-  const { playQueue } = usePlaybackActions();
+  const { playQueue, warmUp } = usePlaybackActions();
   const currentSongId = currentSong?.id;
+  const prefetchedArtworkUris = useRef(new Set<string>());
 
   const activeShuffleOrder = useMemo(() => {
     if (sortMode !== 'shuffle' || shuffleOrder.length === songs.length) {
@@ -86,6 +91,61 @@ export default function HomeScreen() {
     [songs],
   );
 
+  // Restore the last session once the library is known. This only fills a
+  // paused snapshot; audio and the notification stay untouched until the first
+  // play. Without a saved session the player is warmed up as before.
+  useEffect(() => {
+    if (status !== 'ready' || songs.length === 0) {
+      return;
+    }
+
+    let active = true;
+    const handle = setTimeout(() => {
+      void (async () => {
+        const saved = await readLastPlayed();
+        if (!active) {
+          return;
+        }
+        if (saved) {
+          setSortMode(saved.filter);
+          setHomeFilter(saved.filter);
+        }
+        const didRestore = await restoreLastPlayed(songs, saved);
+        if (active && didRestore) {
+          requestIdleCallback(() => {
+            if (active) {
+              void preloadRestoredPlayback().catch((preloadError: unknown) => {
+                console.warn('Could not preload the restored track.', preloadError);
+              });
+            }
+          });
+        } else if (active) {
+          warmUp(songs);
+        }
+      })();
+    }, 0);
+
+    return () => {
+      active = false;
+      clearTimeout(handle);
+    };
+  }, [songs, status, warmUp]);
+
+  // Warm the image cache for the songs the current filter shows first.
+  useEffect(() => {
+    const uris: string[] = [];
+    for (const song of filteredSongs.slice(0, ARTWORK_PREFETCH_COUNT)) {
+      const artworkUri = song.artworkUri ?? getCachedAlbumArtwork(song.albumId);
+      if (artworkUri && !prefetchedArtworkUris.current.has(artworkUri)) {
+        prefetchedArtworkUris.current.add(artworkUri);
+        uris.push(artworkUri);
+      }
+    }
+    if (uris.length > 0) {
+      void Image.prefetch(uris, 'memory-disk');
+    }
+  }, [filteredSongs]);
+
   const currentSortLabel =
     SongSortOptions.find((option) => option.value === sortMode)?.label ?? 'Name: A to Z';
   const ActiveSortIcon = SortIcons[sortMode];
@@ -115,6 +175,7 @@ export default function HomeScreen() {
         setShuffleOrder(shuffleIndices(songs.length, currentIndex));
       }
       setSortMode(mode);
+      setHomeFilter(mode);
       setSortMenuVisible(false);
     },
     [currentSongId, songs],
@@ -309,7 +370,6 @@ export default function HomeScreen() {
           keyExtractor={(song) => song.id}
           ListEmptyComponent={renderListEmpty}
           maxToRenderPerBatch={12}
-          removeClippedSubviews
           refreshControl={
             <RefreshControl
               colors={[Colors.accent]}
@@ -319,6 +379,7 @@ export default function HomeScreen() {
               tintColor={Colors.accent}
             />
           }
+          removeClippedSubviews={false}
           renderItem={renderSong}
           showsVerticalScrollIndicator={false}
           style={styles.list}

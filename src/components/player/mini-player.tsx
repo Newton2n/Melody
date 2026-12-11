@@ -38,6 +38,7 @@ export const MiniPlayer = memo(function MiniPlayer() {
             <AlbumArtwork
               accessibilityLabel={`${song.title} artwork`}
               albumId={song.albumId}
+              recyclingKey={song.id}
               size={Layout.miniPlayerArtworkSize}
               style={styles.artwork}
               uri={song.artworkUri}

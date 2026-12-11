@@ -8,6 +8,7 @@ import {
   Repeat1,
   Repeat2,
   Shuffle,
+  X,
 } from 'lucide-react-native';
 import { memo, useCallback, useRef, useState } from 'react';
 import {
@@ -157,6 +158,7 @@ const QueueRow = memo(function QueueRow({
       <AlbumArtwork
         accessibilityLabel={`${song.title} artwork`}
         albumId={song.albumId}
+        recyclingKey={song.id}
         size={40}
         uri={song.artworkUri}
       />
@@ -233,6 +235,7 @@ export default function PlayerScreen() {
     playQueue,
     skipToNext,
     skipToPrevious,
+    stopAndRelease,
     togglePlayback,
     toggleRepeatMode,
     toggleShuffle,
@@ -303,6 +306,9 @@ export default function PlayerScreen() {
   const handleShuffle = useCallback(() => {
     void toggleShuffle();
   }, [toggleShuffle]);
+  const handleStop = useCallback(() => {
+    void stopAndRelease();
+  }, [stopAndRelease]);
 
   const repeatLabel = repeatMode === 'none' ? 'Off' : repeatMode === 'all' ? 'All' : 'One';
 
@@ -337,6 +343,7 @@ export default function PlayerScreen() {
             <AlbumArtwork
               accessibilityLabel={currentSong?.title ?? 'Album artwork placeholder'}
               albumId={currentSong?.albumId}
+              recyclingKey={currentSong?.id}
               size={artworkSize}
               style={styles.artwork}
               uri={currentSong?.artworkUri}
@@ -388,18 +395,32 @@ export default function PlayerScreen() {
                 ? 'Your music, on this device'
                 : `Track ${(queueOrder?.indexOf(queueIndex) ?? queueIndex) + 1} of ${queue.length}`}
             </Text>
-            <Pressable
-              accessibilityLabel={`Open queue, ${queue.length} tracks`}
-              accessibilityRole="button"
-              disabled={queue.length === 0}
-              onPress={() => setQueueVisible(true)}
-              style={({ pressed }) => [
-                styles.queueButton,
-                queue.length === 0 && styles.disabledControl,
-                pressed && styles.pressed,
-              ]}>
-              <ListMusic color={Colors.text} size={20} strokeWidth={2} />
-            </Pressable>
+            <View style={styles.footerActions}>
+              <Pressable
+                accessibilityLabel="Stop playback and remove media controls"
+                accessibilityRole="button"
+                disabled={disabled}
+                onPress={handleStop}
+                style={({ pressed }) => [
+                  styles.queueButton,
+                  disabled && styles.disabledControl,
+                  pressed && styles.pressed,
+                ]}>
+                <X color={Colors.text} size={20} strokeWidth={2} />
+              </Pressable>
+              <Pressable
+                accessibilityLabel={`Open queue, ${queue.length} tracks`}
+                accessibilityRole="button"
+                disabled={queue.length === 0}
+                onPress={() => setQueueVisible(true)}
+                style={({ pressed }) => [
+                  styles.queueButton,
+                  queue.length === 0 && styles.disabledControl,
+                  pressed && styles.pressed,
+                ]}>
+                <ListMusic color={Colors.text} size={20} strokeWidth={2} />
+              </Pressable>
+            </View>
           </View>
 
           {statusMessage ? <Text style={styles.status}>{statusMessage}</Text> : null}
@@ -629,6 +650,11 @@ const styles = StyleSheet.create({
     ...Typography.caption,
     flex: 1,
     color: Colors.muted,
+  },
+  footerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
   },
   queueButton: {
     width: Layout.touchTarget,
