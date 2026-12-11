@@ -1,17 +1,18 @@
 import {
-  createAudioPlayer,
   createAudioPlaylist,
   requestNotificationPermissionsAsync,
   setAudioModeAsync,
   type AudioMetadata,
-  type AudioPlayer,
   type AudioPlaylist,
   type AudioPlaylistLoopMode,
   type AudioPlaylistStatus,
-  type AudioStatus,
 } from 'expo-audio';
 import { PermissionsAndroid, Platform } from 'react-native';
 
+import {
+  notifyMainPlaybackStarted,
+  registerMainPlayerPauseHandler,
+} from '@/services/audio-mode-coordinator';
 import {
   getCachedAlbumArtwork,
   hasResolvedAlbumArtwork,
@@ -33,9 +34,6 @@ const lockScreenOptions = {
 };
 
 let playlist: AudioPlaylist | null = null;
-let restoredPlayer: AudioPlayer | null = null;
-let restoredPlayerSubscription: { remove: () => void } | null = null;
-let restoredLoadTimeout: ReturnType<typeof setTimeout> | null = null;
 let queue: Song[] = [];
 let isShuffled = false;
 let repeatMode: AudioPlaylistLoopMode = 'none';
@@ -64,6 +62,8 @@ let pendingPlay = false;
 // True once the paused restored player has loaded and seeked to its saved spot.
 let restoredReady = false;
 let restoreAttempted = false;
+let restoredPreloading = false;
+let lockScreenActivated = false;
 let lastPersistAt = 0;
 const POSITION_PERSIST_INTERVAL_MS = 5000;
 const PRELOAD_TIMEOUT_MS = 5000;
@@ -95,6 +95,7 @@ function enqueue<T>(action: () => T | Promise<T>): Promise<T> {
 
 export function initializePlayer(): Promise<void> {
   if (!initialization) {
+    registerMainPlayerPauseHandler(() => pause());
     initialization = (async () => {
       await setAudioModeAsync({
         playsInSilentMode: true,
@@ -156,123 +157,6 @@ function getLockScreenMetadata(song: Song): AudioMetadata {
   };
 }
 
-function releaseRestoredPlayer(): void {
-  const player = restoredPlayer;
-  restoredPlayer = null;
-  restoredReady = false;
-  pendingPlay = false;
-  restoredPlayerSubscription?.remove();
-  restoredPlayerSubscription = null;
-  if (restoredLoadTimeout) {
-    clearTimeout(restoredLoadTimeout);
-    restoredLoadTimeout = null;
-  }
-  if (player) {
-    player.pause();
-    player.clearLockScreenControls();
-    player.remove();
-  }
-}
-
-function reportRestoredLoadFailure(player: AudioPlayer, requestId: number): void {
-  if (restoredPlayer !== player || requestId !== loadRequestId) {
-    return;
-  }
-  releaseRestoredPlayer();
-  pendingPlay = false;
-  playbackIntent = false;
-  notifyPlaybackChange();
-}
-
-function listenForRestoredLoad(player: AudioPlayer, requestId: number): void {
-  let seekStarted = false;
-  const handleStatus = (status: AudioStatus) => {
-    if (restoredPlayer !== player || requestId !== loadRequestId) {
-      return;
-    }
-
-    if (status.didJustFinish && playbackStarted) {
-      if (repeatMode === 'single') {
-        playbackIntent = true;
-        player.seekTo(0).then(() => {
-          if (restoredPlayer === player && playbackIntent) {
-            player.play();
-          }
-        });
-      } else {
-        const nextIndex = restoredNextIndex();
-        if (nextIndex === null) {
-          void stopAndRelease();
-        } else {
-          pendingPlay = true;
-          playbackIntent = true;
-          void skipToNext();
-        }
-      }
-    }
-
-    if (status.isLoaded && !seekStarted) {
-      seekStarted = true;
-      if (restoredLoadTimeout) {
-        clearTimeout(restoredLoadTimeout);
-        restoredLoadTimeout = null;
-      }
-      const position = restored?.position ?? 0;
-      void player.seekTo(position).then(() => {
-        if (restoredPlayer !== player || requestId !== loadRequestId) {
-          return;
-        }
-        restoredReady = true;
-        if (pendingPlay) {
-          beginRestoredPlayback(player);
-        } else {
-          notifyPlaybackChange();
-        }
-      });
-    } else if (!status.isLoaded) {
-      seekStarted = false;
-    }
-
-    if (playbackStarted) {
-      playbackIntent = status.playing || status.isBuffering;
-    }
-    playbackListeners.forEach((listener) => listener.onChange());
-  };
-  restoredPlayerSubscription = player.addListener('playbackStatusUpdate', handleStatus);
-  if (player.isLoaded) {
-    handleStatus(player.currentStatus);
-  }
-}
-
-function loadRestoredTrack(): AudioPlayer | null {
-  const entry = restored;
-  if (playlist || !entry || !entry.queue[entry.queueIndex]) {
-    return null;
-  }
-
-  if (!restoredPlayer) {
-    restoredPlayer = createAudioPlayer(null, { updateInterval: 500 });
-  }
-
-  const player = restoredPlayer;
-  const requestId = ++loadRequestId;
-  if (restoredLoadTimeout) {
-    clearTimeout(restoredLoadTimeout);
-    restoredLoadTimeout = null;
-  }
-  restoredReady = false;
-  listenForRestoredLoad(player, requestId);
-  player.replace({
-    uri: entry.queue[entry.queueIndex].uri,
-    name: entry.queue[entry.queueIndex].title,
-  });
-  restoredLoadTimeout = setTimeout(
-    () => reportRestoredLoadFailure(player, requestId),
-    PRELOAD_TIMEOUT_MS,
-  );
-  return player;
-}
-
 function getErrorMessage(status: AudioPlaylistStatus): string | null {
   const nativeError = (status as AudioPlaylistStatus & { error?: unknown }).error;
   if (!nativeError || typeof nativeError !== 'object') {
@@ -296,6 +180,9 @@ function resumePointFromPlaylist(): PlaybackResumePoint | null {
 
   const index = player.currentIndex;
   if (index < 0 || index >= queue.length) {
+    return null;
+  }
+  if (queue[index].source === 'online') {
     return null;
   }
 
@@ -322,8 +209,8 @@ function resumePointFromRestored(): PlaybackResumePoint | null {
   return {
     songId: song.id,
     position:
-      playbackStarted && restoredReady && restoredPlayer
-        ? restoredPlayer.currentTime
+      playbackStarted && restoredReady && playlist
+        ? playlist.currentStatus.currentTime
         : restored.position,
     queueIds: restored.queue.map((queuedSong) => queuedSong.id),
     queueIndex: restored.queueIndex,
@@ -503,6 +390,18 @@ function canSkipNext(): boolean {
   return repeatMode === 'all' || getOrderPosition(playlist.currentIndex) < queue.length - 1;
 }
 
+const ONLINE_STREAM_TIMEOUT_MS = 12000;
+let onlineStreamRetryCount = 0;
+let onlineStreamRetryIndex: number | null = null;
+let onlineStreamTimeout: ReturnType<typeof setTimeout> | null = null;
+
+function clearOnlineStreamTimeout(): void {
+  if (onlineStreamTimeout !== null) {
+    clearTimeout(onlineStreamTimeout);
+    onlineStreamTimeout = null;
+  }
+}
+
 function attachPlaylistListeners(player: AudioPlaylist, songs: Song[]): void {
   playlistSubscriptions = [
     player.addListener('playlistStatusUpdate', (status) => {
@@ -513,12 +412,67 @@ function attachPlaylistListeners(player: AudioPlaylist, songs: Song[]): void {
         repeatMode === 'none' &&
         nextQueueIndex(status.currentIndex) === null
       ) {
+        clearOnlineStreamTimeout();
         void stopAndRelease();
         return;
       }
 
-      applyPlaybackStatus(status);
+      const activeSong = songs[status.currentIndex];
+      const isOnlineTrack = activeSong?.source === 'online';
+
+      if (isOnlineTrack && status.playing && !status.isBuffering) {
+        clearOnlineStreamTimeout();
+        onlineStreamRetryCount = 0;
+        onlineStreamRetryIndex = null;
+      } else if (isOnlineTrack && status.isBuffering && playbackIntent) {
+        if (onlineStreamTimeout === null) {
+          const bufferedIndex = status.currentIndex;
+          onlineStreamTimeout = setTimeout(() => {
+            onlineStreamTimeout = null;
+            if (playlist !== player || !playbackIntent || player.currentIndex !== bufferedIndex) {
+              return;
+            }
+            if (onlineStreamRetryIndex !== bufferedIndex || onlineStreamRetryCount === 0) {
+              onlineStreamRetryIndex = bufferedIndex;
+              onlineStreamRetryCount = 1;
+              player.skipTo(bufferedIndex);
+              player.play();
+              return;
+            }
+            playbackIntent = false;
+            player.pause();
+            playbackListeners.forEach((listener) => {
+              listener.onError('Stream timed out. Check your internet connection and try again.');
+              listener.onChange();
+            });
+          }, ONLINE_STREAM_TIMEOUT_MS);
+        }
+      } else {
+        clearOnlineStreamTimeout();
+      }
+
       const error = getErrorMessage(status);
+      if (error && isOnlineTrack && playbackIntent) {
+        clearOnlineStreamTimeout();
+        if (onlineStreamRetryIndex !== status.currentIndex || onlineStreamRetryCount === 0) {
+          onlineStreamRetryIndex = status.currentIndex;
+          onlineStreamRetryCount = 1;
+          player.skipTo(status.currentIndex);
+          player.play();
+          return;
+        }
+        playbackIntent = false;
+        player.pause();
+        const friendlyError =
+          'Could not stream this track. Check your internet connection and try again.';
+        playbackListeners.forEach((listener) => {
+          listener.onError(friendlyError);
+          listener.onChange();
+        });
+        return;
+      }
+
+      applyPlaybackStatus(status);
       playbackListeners.forEach((listener) => {
         if (error) {
           listener.onError(error);
@@ -618,7 +572,6 @@ function resolveLockScreenArtwork(player: AudioPlaylist, song: Song): void {
 }
 
 function createPlaylist(songs: Song[]): AudioPlaylist {
-  releaseRestoredPlayer();
   const player = createAudioPlaylist({
     sources: songs.map((song) => ({ uri: song.uri, name: song.title })),
     updateInterval: 500,
@@ -637,9 +590,14 @@ function releasePlaylist(): void {
 
   const previousPlaylist = playlist;
   playlist = null;
+  clearOnlineStreamTimeout();
+  onlineStreamRetryCount = 0;
+  onlineStreamRetryIndex = null;
   expectedTrackIndex = null;
   playbackIntent = false;
   restoredReady = false;
+  restoredPreloading = false;
+  lockScreenActivated = false;
   artworkUnsubscribe?.();
   artworkUnsubscribe = null;
   playlistSubscriptions.forEach((subscription) => subscription.remove());
@@ -713,10 +671,10 @@ export async function getPlaybackSnapshot(): Promise<PlaybackSnapshot> {
 
   if (restored) {
     const restoredSong = restored.queue[restored.queueIndex] ?? null;
-    const status = restoredPlayer?.currentStatus;
+    const status = playlist?.currentStatus;
     return {
       queue: restored.queue,
-      queueOrder: null,
+      queueOrder: activeOrder(),
       queueIndex: restoredSong ? restored.queueIndex : null,
       currentSong: restoredSong,
       playbackState: restoredSong
@@ -729,11 +687,11 @@ export async function getPlaybackSnapshot(): Promise<PlaybackSnapshot> {
               : 'paused'
         : null,
       position: restoredSong
-        ? playbackStarted && restoredReady && restoredPlayer
-          ? restoredPlayer.currentTime
+        ? playbackStarted && restoredReady && status
+          ? status.currentTime
           : restored.position
         : 0,
-      duration: restoredPlayer?.duration || restoredSong?.duration || 0,
+      duration: (restoredReady ? status?.duration : undefined) || restoredSong?.duration || 0,
       buffered: 0,
       isShuffled,
       repeatMode,
@@ -852,7 +810,9 @@ export async function playQueue(
 
     // A fresh selection supersedes any restored session.
     restored = null;
-    releaseRestoredPlayer();
+    pendingPlay = false;
+    restoredReady = false;
+    restoredPreloading = false;
 
     const currentPlaylist = playlist;
     const queueMatchesCurrent =
@@ -880,6 +840,7 @@ export async function playQueue(
       throw new Error('The audio playlist is unavailable.');
     }
 
+    void notifyMainPlaybackStarted();
     playbackIntent = true;
     playbackStarted = true;
     expectedTrackIndex = queueIndex !== player.currentIndex ? queueIndex : null;
@@ -887,7 +848,7 @@ export async function playQueue(
     player.play();
     // Notification/lock-screen setup happens after the audio has been asked to
     // start so it can never delay the first sound.
-    activateLockScreen(player, queueIndex);
+    scheduleLockScreenActivation(player, queueIndex);
     persistLastPlayed(true);
     notifyPlaybackChange();
   });
@@ -905,8 +866,8 @@ export async function warmUpPlayer(songs: Song[]): Promise<void> {
 
   await initializePlayer();
   await enqueue(() => {
-    // Keep the single-player rule: never create a playlist beside a restored player.
-    if (playlist || restoredPlayer || restored) {
+    // Keep the single-player rule: never create a playlist beside a restored session.
+    if (playlist || restored) {
       return;
     }
 
@@ -919,24 +880,30 @@ export async function warmUpPlayer(songs: Song[]): Promise<void> {
   });
 }
 
-function beginRestoredPlayback(player: AudioPlayer): void {
-  if (!restored || !restoredReady || restoredPlayer !== player) {
+function scheduleLockScreenActivation(player: AudioPlaylist, index?: number): void {
+  if (lockScreenActivated) {
+    return;
+  }
+  setTimeout(() => {
+    if (playlist !== player || !playbackStarted) {
+      return;
+    }
+    activateLockScreen(player, index ?? player.currentIndex);
+  }, 0);
+}
+
+function startPreloadedRestoredPlayback(player: AudioPlaylist): void {
+  if (!restored || !restoredReady || playlist !== player) {
     return;
   }
 
-  player.play();
+  const targetIndex = restored.queueIndex;
+  restored = null;
   pendingPlay = false;
   playbackStarted = true;
   playbackIntent = true;
-  const song = restored.queue[restored.queueIndex];
-  if (song) {
-    const artworkUri = song.artworkUri ?? getCachedAlbumArtwork(song.albumId);
-    player.setActiveForLockScreen(
-      true,
-      getLockScreenMetadata(artworkUri ? { ...song, artworkUri } : song),
-      lockScreenOptions,
-    );
-  }
+  player.play();
+  scheduleLockScreenActivation(player, targetIndex);
   persistLastPlayed(true);
   notifyPlaybackChange();
 }
@@ -946,57 +913,137 @@ function requestRestoredPlayback(): void {
     return;
   }
 
-  const player = restoredPlayer ?? loadRestoredTrack();
-  if (!player) {
+  if (playlist && restoredReady) {
+    startPreloadedRestoredPlayback(playlist);
     return;
   }
-  if (!restoredReady || !player.isLoaded) {
-    playbackStarted = true;
-    playbackIntent = true;
-    pendingPlay = true;
-    playbackListeners.forEach((listener) => listener.onChange());
-    return;
+
+  playbackStarted = true;
+  playbackIntent = true;
+  pendingPlay = true;
+  playbackListeners.forEach((listener) => listener.onChange());
+  if (!playlist && !restoredPreloading) {
+    void preloadRestoredPlayback();
   }
-  beginRestoredPlayback(player);
 }
 
-function replaceRestoredTrack(index: number): void {
-  if (!restored || !restored.queue[index]) {
-    return;
+function waitForPlaylistLoaded(player: AudioPlaylist, requestId: number): Promise<boolean> {
+  if (player.isLoaded) {
+    return Promise.resolve(true);
   }
-  const player = restoredPlayer;
-  const shouldResume = playbackStarted && (pendingPlay || player?.playing === true);
-  restored.queueIndex = index;
-  restored.position = 0;
-  if (player) {
-    player.pause();
-    pendingPlay = shouldResume;
-    playbackIntent = shouldResume;
-    loadRestoredTrack();
-  }
-  persistLastPlayed(true, 0);
-  notifyPlaybackChange();
+
+  return new Promise((resolve) => {
+    let settled = false;
+    let subscription: { remove: () => void } | null = null;
+    const timeout = setTimeout(() => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      subscription?.remove();
+      resolve(false);
+    }, PRELOAD_TIMEOUT_MS);
+
+    subscription = player.addListener('playlistStatusUpdate', (status) => {
+      if (settled) {
+        return;
+      }
+      if (playlist !== player || requestId !== loadRequestId) {
+        settled = true;
+        clearTimeout(timeout);
+        subscription?.remove();
+        resolve(false);
+        return;
+      }
+      if (status.isLoaded) {
+        settled = true;
+        clearTimeout(timeout);
+        subscription?.remove();
+        resolve(true);
+      }
+    });
+  });
 }
 
 /**
- * Preloads the restored song into the single native player, paused, without
- * starting playback or the foreground service. Runs after the first render so
- * the first Play press only has to call `play()`.
+ * Preloads the restored queue directly into the single main AudioPlaylist,
+ * paused at the saved index and position, so the first Play only calls `play()`.
  */
 export async function preloadRestoredPlayback(): Promise<void> {
-  const requestId = loadRequestId;
-  await initializePlayer();
-  if (
-    requestId !== loadRequestId ||
-    !restored ||
-    restored.queue.length === 0 ||
-    playbackStarted ||
-    restoredReady ||
-    restoredPlayer
-  ) {
+  const entry = restored;
+  if (!entry || entry.queue.length === 0 || restoredReady || restoredPreloading) {
     return;
   }
-  loadRestoredTrack();
+
+  const requestId = loadRequestId;
+  restoredPreloading = true;
+  try {
+    await initializePlayer();
+    await enqueue(async () => {
+      if (
+        requestId !== loadRequestId ||
+        !restored ||
+        restored.queue.length === 0 ||
+        restoredReady
+      ) {
+        return;
+      }
+
+      if (!playlist) {
+        queue = restored.queue;
+        validatedQueues.add(restored.queue);
+        resetOrderState({ shuffled: isShuffled }, restored.queueIndex);
+        playlist = createPlaylist(restored.queue);
+      }
+
+      const player = playlist;
+      expectedTrackIndex =
+        restored.queueIndex !== player.currentIndex ? restored.queueIndex : null;
+      player.skipTo(restored.queueIndex);
+
+      const loaded = await waitForPlaylistLoaded(player, requestId);
+      if (!loaded) {
+        if (requestId === loadRequestId && playlist === player && restored) {
+          throw new Error('The saved track did not finish loading. Press Play to try again.');
+        }
+        return;
+      }
+      if (requestId !== loadRequestId || playlist !== player || !restored) {
+        return;
+      }
+
+      if (restored.position > 0) {
+        await player.seekTo(restored.position);
+      }
+      if (requestId !== loadRequestId || playlist !== player || !restored) {
+        return;
+      }
+
+      restoredReady = true;
+      if (pendingPlay) {
+        startPreloadedRestoredPlayback(player);
+      } else {
+        notifyPlaybackChange();
+      }
+    });
+  } catch (error) {
+    if (requestId === loadRequestId && restored) {
+      pendingPlay = false;
+      playbackStarted = false;
+      playbackIntent = false;
+      playbackListeners.forEach((listener) => {
+        listener.onError(
+          error instanceof Error
+            ? error.message
+            : 'The saved track could not be loaded. Press Play to try again.',
+        );
+      });
+      notifyPlaybackChange();
+    }
+    throw error;
+  } finally {
+    restoredPreloading = false;
+  }
 }
 
 /**
@@ -1012,7 +1059,7 @@ export async function restoreLastPlayed(
   }
   restoreAttempted = true;
 
-  if (library.length === 0 || playbackStarted || playlist || restoredPlayer || queue.length > 0) {
+  if (library.length === 0 || playbackStarted || playlist || queue.length > 0) {
     return false;
   }
 
@@ -1028,7 +1075,7 @@ export async function restoreLastPlayed(
     return false;
   }
   // A tap may have started playback while the storage read was in flight.
-  if (playbackStarted || playlist || restoredPlayer || queue.length > 0) {
+  if (playbackStarted || playlist || queue.length > 0) {
     return false;
   }
 
@@ -1092,38 +1139,6 @@ function clampResumePosition(position: number, song: Song): number {
   return position;
 }
 
-async function startRestoredPlayback(): Promise<boolean> {
-  const entry = restored;
-  if (!entry || entry.queue.length === 0) {
-    return false;
-  }
-  restored = null;
-
-  // Keep the single-player rule: drop any pre-warmed playlist before creating
-  // the one that matches the restored queue.
-  releasePlaylist();
-  queue = entry.queue;
-  validatedQueues.add(entry.queue);
-  resetOrderState({ shuffled: isShuffled }, entry.queueIndex);
-  const player = createPlaylist(entry.queue);
-  playlist = player;
-
-  playbackIntent = true;
-  playbackStarted = true;
-  expectedTrackIndex = entry.queueIndex !== player.currentIndex ? entry.queueIndex : null;
-  player.skipTo(entry.queueIndex);
-  if (entry.position > 0) {
-    await player.seekTo(entry.position);
-  }
-  player.play();
-  // Notification/lock-screen setup happens after the audio has been asked to
-  // start so it can never delay the first sound.
-  activateLockScreen(player, entry.queueIndex);
-  persistLastPlayed(true);
-  notifyPlaybackChange();
-  return true;
-}
-
 function restoredNextIndex(): number | null {
   if (!restored) {
     return null;
@@ -1139,8 +1154,12 @@ function restoredPreviousIndex(): number | null {
 }
 
 function activateLockScreen(player: AudioPlaylist, index = player.currentIndex): void {
+  if (lockScreenActivated) {
+    return;
+  }
   const currentSong = queue[index];
   if (currentSong) {
+    lockScreenActivated = true;
     player.setActiveForLockScreen(
       true,
       getLockScreenMetadata(currentSong),
@@ -1151,15 +1170,19 @@ function activateLockScreen(player: AudioPlaylist, index = player.currentIndex):
 }
 
 export async function play(): Promise<void> {
+  void notifyMainPlaybackStarted();
   if (restored) {
     requestRestoredPlayback();
     return;
   }
   const activePlayer = playlist;
   if (activePlayer) {
+    if (activePlayer.playing || activePlayer.isBuffering || playbackIntent) {
+      return;
+    }
     activePlayer.play();
     playbackIntent = true;
-    activateLockScreen(activePlayer);
+    scheduleLockScreenActivation(activePlayer);
     persistLastPlayed(true);
     notifyPlaybackChange();
     return;
@@ -1175,7 +1198,7 @@ export async function play(): Promise<void> {
     }
     player.play();
     playbackIntent = true;
-    activateLockScreen(player);
+    scheduleLockScreenActivation(player);
     persistLastPlayed(true);
     notifyPlaybackChange();
   });
@@ -1185,7 +1208,7 @@ export async function pause(): Promise<void> {
   if (restored) {
     pendingPlay = false;
     playbackIntent = false;
-    restoredPlayer?.pause();
+    playlist?.pause();
     persistLastPlayed(true);
     notifyPlaybackChange();
     return;
@@ -1204,17 +1227,14 @@ export async function togglePlayback(): Promise<void> {
     if (pendingPlay) {
       return;
     }
-    const activeRestoredPlayer = restoredPlayer;
-    if (
-      playbackStarted &&
-      (activeRestoredPlayer?.playing || activeRestoredPlayer?.isBuffering)
-    ) {
+    if (playbackStarted && (playlist?.playing || playlist?.isBuffering)) {
       pendingPlay = false;
       playbackIntent = false;
-      activeRestoredPlayer?.pause();
+      playlist.pause();
       persistLastPlayed(true);
       notifyPlaybackChange();
     } else {
+      void notifyMainPlaybackStarted();
       requestRestoredPlayback();
     }
     return;
@@ -1232,7 +1252,7 @@ export async function togglePlayback(): Promise<void> {
     } else {
       activePlayer.play();
       playbackIntent = true;
-      activateLockScreen(activePlayer);
+      scheduleLockScreenActivation(activePlayer);
     }
     notifyPlaybackChange();
     return;
@@ -1252,7 +1272,7 @@ export async function togglePlayback(): Promise<void> {
     } else {
       player.play();
       playbackIntent = true;
-      activateLockScreen(player);
+      scheduleLockScreenActivation(player);
     }
     notifyPlaybackChange();
   });
@@ -1262,10 +1282,13 @@ export async function stop(): Promise<void> {
   if (restored) {
     pendingPlay = false;
     playbackIntent = false;
-    restoredPlayer?.pause();
+    playlist?.pause();
     restored.position = 0;
-    await restoredPlayer?.seekTo(0);
-    restoredPlayer?.clearLockScreenControls();
+    if (playlist && restoredReady && playlist.isLoaded) {
+      await playlist.seekTo(0);
+    }
+    playlist?.clearLockScreenControls();
+    lockScreenActivated = false;
     persistLastPlayed(true, 0);
     notifyPlaybackChange();
     return;
@@ -1293,7 +1316,14 @@ export async function skipToNext(): Promise<void> {
       if (targetIndex === null) {
         return;
       }
-      replaceRestoredTrack(targetIndex);
+      restored.queueIndex = targetIndex;
+      restored.position = 0;
+      if (playlist) {
+        expectedTrackIndex = targetIndex;
+        playlist.skipTo(targetIndex);
+      }
+      persistLastPlayed(true, 0);
+      notifyPlaybackChange();
       return;
     }
 
@@ -1326,7 +1356,14 @@ export async function skipToPrevious(): Promise<void> {
       if (targetIndex === null) {
         return;
       }
-      replaceRestoredTrack(targetIndex);
+      restored.queueIndex = targetIndex;
+      restored.position = 0;
+      if (playlist) {
+        expectedTrackIndex = targetIndex;
+        playlist.skipTo(targetIndex);
+      }
+      persistLastPlayed(true, 0);
+      notifyPlaybackChange();
       return;
     }
 
@@ -1407,8 +1444,16 @@ export async function seekTo(position: number): Promise<void> {
       const song = restored.queue[restored.queueIndex];
       const duration = song?.duration ?? 0;
       restored.position = duration > 0 ? Math.min(position, duration) : position;
-      if (restoredPlayer?.isLoaded) {
-        await restoredPlayer.seekTo(restored.position);
+      persistLastPlayed(true, restored.position);
+      notifyPlaybackChange();
+      return;
+    }
+    if (restored && playlist) {
+      const song = restored.queue[restored.queueIndex];
+      const duration = song?.duration ?? 0;
+      restored.position = duration > 0 ? Math.min(position, duration) : position;
+      if (playlist.isLoaded) {
+        await playlist.seekTo(restored.position);
       }
       persistLastPlayed(true, restored.position);
       notifyPlaybackChange();
@@ -1447,7 +1492,6 @@ export async function stopAndRelease(): Promise<void> {
       player.setActiveForLockScreen(false);
       releasePlaylist();
     }
-    releaseRestoredPlayer();
 
     restored =
       lastQueue && lastIndex !== undefined && lastIndex >= 0 && lastIndex < lastQueue.length
@@ -1475,7 +1519,6 @@ export async function releasePlayback(): Promise<void> {
   loadRequestId += 1;
   await enqueue(() => {
     releasePlaylist();
-    releaseRestoredPlayer();
     restored = null;
     pendingPlay = false;
     playbackStarted = false;

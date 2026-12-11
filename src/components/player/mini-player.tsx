@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { Pause, Play, Repeat1, Repeat2 } from 'lucide-react-native';
 import { memo } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AlbumArtwork } from '@/components/music/album-artwork';
 import { Colors } from '@/constants/colors';
@@ -13,7 +13,7 @@ import {
 } from '@/hooks/usePlayback';
 
 export const MiniPlayer = memo(function MiniPlayer() {
-  const { currentSong: song, isPlaying, repeatMode, status } = usePlaybackLibrary();
+  const { currentSong: song, isBuffering, isPlaying, repeatMode, status } = usePlaybackLibrary();
   const { togglePlayback, toggleRepeatMode } = usePlaybackActions();
 
   if (!song) {
@@ -84,7 +84,9 @@ export const MiniPlayer = memo(function MiniPlayer() {
               !ready && styles.disabledPlayButton,
               pressed && styles.pressed,
             ]}>
-            {isPlaying ? (
+            {isBuffering ? (
+              <ActivityIndicator color={Colors.onAccent} size="small" />
+            ) : isPlaying ? (
               <Pause color={Colors.onAccent} fill={Colors.onAccent} size={17} />
             ) : (
               <Play color={Colors.onAccent} fill={Colors.onAccent} size={17} />

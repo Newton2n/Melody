@@ -7,6 +7,7 @@ import {
   Text,
   View,
   type DimensionValue,
+  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -33,6 +34,7 @@ export function BottomSheet({
   visible,
 }: BottomSheetProps) {
   const insets = useSafeAreaInsets();
+  const { fontScale } = useWindowDimensions();
 
   return (
     <Modal
@@ -59,8 +61,10 @@ export function BottomSheet({
           <View style={styles.grabber} />
           <View style={styles.header}>
             <View style={styles.headingText}>
-              <Text style={styles.title}>{title}</Text>
-              {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+              <Text style={[styles.title, { lineHeight: 26 * fontScale }]}>{title}</Text>
+              {subtitle ? (
+                <Text style={[styles.subtitle, { lineHeight: 16 * fontScale }]}>{subtitle}</Text>
+              ) : null}
             </View>
             <Pressable
               accessibilityLabel={closeLabel}
@@ -124,8 +128,8 @@ const styles = StyleSheet.create({
     color: Colors.muted,
   },
   closeButton: {
-    width: 36,
-    height: 36,
+    width: Layout.touchTarget,
+    height: Layout.touchTarget,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: Radius.full,

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react-native';
 import { memo, useCallback, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
   Pressable,
   StyleSheet,
@@ -228,8 +229,16 @@ const QueueList = memo(function QueueList({
 
 export default function PlayerScreen() {
   const { width, height } = useWindowDimensions();
-  const { canSkipNext, currentSong, error, isPlaying, notificationWarning, repeatMode, status } =
-    usePlaybackLibrary();
+  const {
+    canSkipNext,
+    currentSong,
+    error,
+    isBuffering,
+    isPlaying,
+    notificationWarning,
+    repeatMode,
+    status,
+  } = usePlaybackLibrary();
   const { queue, queueIndex, queueOrder, isShuffled } = usePlaybackQueue();
   const {
     playQueue,
@@ -260,7 +269,9 @@ export default function PlayerScreen() {
         ? 'Playback is available in the Android app.'
         : status === 'error'
           ? 'The audio player could not be started.'
-          : '');
+          : isBuffering
+            ? 'Buffering audio…'
+            : '');
 
   const closePlayer = () => {
     if (closingRef.current) {
@@ -325,7 +336,11 @@ export default function PlayerScreen() {
             <ChevronDown color={Colors.text} size={24} strokeWidth={2} />
           </Pressable>
           <View style={styles.headerLabel}>
-            <View style={[styles.statusDot, isPlaying && styles.statusDotActive]} />
+            {isBuffering ? (
+              <ActivityIndicator color={Colors.accent} size="small" />
+            ) : (
+              <View style={[styles.statusDot, isPlaying && styles.statusDotActive]} />
+            )}
             <Text style={styles.headerTitle}>NOW PLAYING</Text>
           </View>
           <Pressable

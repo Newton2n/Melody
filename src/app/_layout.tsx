@@ -9,7 +9,7 @@ import { PlaybackProvider } from '@/hooks/usePlayback';
 
 export default function RootLayout() {
   const pathname = usePathname();
-  const isPlayerScreen = pathname === '/player';
+  const hideMiniPlayer = pathname === '/player' || pathname === '/dj';
 
   return (
     <PlaybackProvider>
@@ -25,7 +25,7 @@ export default function RootLayout() {
             <Stack.Screen name="player" options={{ animation: 'slide_from_bottom' }} />
           </Stack>
         </View>
-        {isPlayerScreen ? null : <MiniPlayer />}
+        {hideMiniPlayer ? null : <MiniPlayer />}
         <BottomNavigation />
       </View>
     </PlaybackProvider>

@@ -5,6 +5,13 @@ export const AppConfig = {
   maxContentWidth: 560,
 } as const;
 
+export const OnlineMusicConfig = {
+  providerName: 'Audius',
+  apiBaseUrl: 'https://api.audius.co/v1',
+  appName: 'Melody',
+  pageSize: 25,
+} as const;
+
 export const Spacing = {
   xs: 4,
   sm: 8,
