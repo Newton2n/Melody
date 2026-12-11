@@ -14,19 +14,23 @@ import {
   checkMediaNotificationPermission,
   getPlaybackSnapshot,
   initializePlayer,
+  isRestoredSession,
   pause,
   play,
   playQueue,
   releasePlayback,
   requestMediaNotificationPermission,
+  saveLastPlayedNow,
   seekTo,
   skipToNext,
   skipToPrevious,
   stop,
+  stopAndRelease,
   subscribeToPlayback,
   toggleRepeatMode,
   toggleShuffle,
   togglePlayback,
+  warmUpPlayer,
   type PlayQueueOptions,
 } from '@/services/audio-player';
 import type { PlaybackSnapshot, PlaybackStatus } from '@/types/playback';
@@ -43,6 +47,8 @@ interface PlaybackActions {
   seekTo: (position: number) => Promise<void>;
   toggleShuffle: () => Promise<void>;
   toggleRepeatMode: () => Promise<void>;
+  stopAndRelease: () => Promise<void>;
+  warmUp: (songs: Song[]) => void;
 }
 
 interface PlaybackLibraryState {
@@ -67,6 +73,9 @@ interface PlaybackProgressState {
   isPlaying: boolean;
   position: number;
 }
+
+/** Fully release the player after this long without playback. */
+const PAUSED_AUTO_STOP_MS = 5 * 60 * 1000;
 
 const emptySnapshot: PlaybackSnapshot = {
   queue: [],
@@ -99,6 +108,14 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
   const [error, setError] = useState<string | null>(null);
   const [notificationWarning, setNotificationWarning] = useState<string | null>(null);
   const synchronizationRequest = useRef(0);
+  const idleStopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const cancelIdleStop = useCallback(() => {
+    if (idleStopTimer.current !== null) {
+      clearTimeout(idleStopTimer.current);
+      idleStopTimer.current = null;
+    }
+  }, []);
 
   const synchronize = useCallback(async () => {
     const requestId = ++synchronizationRequest.current;
@@ -173,6 +190,8 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState) => {
       if (nextState !== 'active') {
+        // Checkpoint the resume point when the app leaves the foreground.
+        saveLastPlayedNow();
         return;
       }
 
@@ -201,6 +220,8 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
 
   const runPlayerAction = useCallback(
     async (action: () => Promise<void>) => {
+      // Any explicit playback action restarts the paused-release countdown.
+      cancelIdleStop();
       setError(null);
       try {
         await action();
@@ -209,24 +230,61 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
         setError(actionError instanceof Error ? actionError.message : 'Playback action failed.');
       }
     },
-    [synchronize],
+    [cancelIdleStop, synchronize],
   );
+
+  // Release the native player and media notification once playback has been
+  // paused for a while. Restarts on seek/track change and is cancelled by any
+  // explicit action, on play, and on unmount.
+  useEffect(() => {
+    cancelIdleStop();
+    if (Platform.OS === 'web' || snapshot.currentSong === null) {
+      return;
+    }
+    // A restored, not-yet-played session has no native player to release.
+    if (snapshot.playbackState !== 'paused' || isRestoredSession()) {
+      return;
+    }
+
+    idleStopTimer.current = setTimeout(() => {
+      idleStopTimer.current = null;
+      void runPlayerAction(stopAndRelease);
+    }, PAUSED_AUTO_STOP_MS);
+
+    return cancelIdleStop;
+  }, [
+    cancelIdleStop,
+    runPlayerAction,
+    snapshot.currentSong,
+    snapshot.playbackState,
+    snapshot.position,
+  ]);
 
   const actions = useMemo(
     () => ({
       playQueue: async (songs: Song[], selectedIndex: number, options?: PlayQueueOptions) => {
-        let warning: string | null = null;
-        try {
-          if (!(await requestMediaNotificationPermission())) {
-            warning =
-              'Android notification permission is off. Enable it in system settings to show media controls.';
-          }
-        } catch (permissionError) {
-          console.error('Could not request Android media notification permission.', permissionError);
-          warning = 'Could not verify notification permission; Android media controls may be hidden.';
-        }
-        setNotificationWarning(warning);
-        await runPlayerAction(() => playQueue(songs, selectedIndex, options));
+        // Start the audio first; the notification permission check and the
+        // warning it may raise must never delay the first sound.
+        const playback = runPlayerAction(() => playQueue(songs, selectedIndex, options));
+        const permission = requestMediaNotificationPermission()
+          .then((granted) => {
+            setNotificationWarning(
+              granted
+                ? null
+                : 'Android notification permission is off. Enable it in system settings to show media controls.',
+            );
+          })
+          .catch((permissionError: unknown) => {
+            console.error(
+              'Could not request Android media notification permission.',
+              permissionError,
+            );
+            setNotificationWarning(
+              'Could not verify notification permission; Android media controls may be hidden.',
+            );
+          });
+
+        await Promise.all([playback, permission]);
       },
       play: () => runPlayerAction(play),
       pause: () => runPlayerAction(pause),
@@ -237,6 +295,26 @@ export function PlaybackProvider({ children }: PlaybackProviderProps) {
       seekTo: (position: number) => runPlayerAction(() => seekTo(position)),
       toggleShuffle: () => runPlayerAction(toggleShuffle),
       toggleRepeatMode: () => runPlayerAction(toggleRepeatMode),
+      stopAndRelease: async () => {
+        let songs: Song[] = [];
+        try {
+          songs = (await getPlaybackSnapshot()).queue;
+        } catch {
+          // Without a queue the player is simply rebuilt on the next tap.
+        }
+        await runPlayerAction(stopAndRelease);
+        if (songs.length > 0) {
+          // Rebuild the native playlist now so the next tap stays fast.
+          void warmUpPlayer(songs).catch(() => {
+            // A failed warm-up only means the next tap pays for player creation.
+          });
+        }
+      },
+      warmUp: (songs: Song[]) => {
+        void warmUpPlayer(songs).catch((warmUpError: unknown) => {
+          console.warn('Could not pre-create the audio player.', warmUpError);
+        });
+      },
     }),
     [runPlayerAction],
   );

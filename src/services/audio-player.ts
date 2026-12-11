@@ -15,6 +15,12 @@ import {
   requestAlbumArtwork,
   subscribeToAlbumArtwork,
 } from '@/services/album-artwork';
+import {
+  readLastPlayed,
+  saveLastPlayed,
+  type LastPlayedData,
+  type PlaybackResumePoint,
+} from '@/services/last-played';
 import type { PlaybackSnapshot } from '@/types/playback';
 import type { Song } from '@/types/music';
 
@@ -34,6 +40,15 @@ let baseOrder: number[] | null = null;
 // Maps a queue index to its position in the active play order.
 let orderPositions: number[] = [];
 let playbackIntent = false;
+// A warmed-up playlist exists before the first play; the store stays empty
+// until playback actually starts so no song appears selected on launch.
+let playbackStarted = false;
+// The last session restored from storage. It is materialized into a native
+// playlist lazily, on the first play, so startup never loads audio.
+let restored: { queue: Song[]; queueIndex: number; position: number } | null = null;
+let restoreAttempted = false;
+let lastPersistAt = 0;
+const POSITION_PERSIST_INTERVAL_MS = 5000;
 let expectedTrackIndex: number | null = null;
 let initialization: Promise<void> | null = null;
 let notificationPermissionGranted: boolean | null = null;
@@ -134,7 +149,88 @@ function getErrorMessage(status: AudioPlaylistStatus): string | null {
 }
 
 function notifyPlaybackChange(): void {
+  persistLastPlayed();
   playbackListeners.forEach((listener) => listener.onChange());
+}
+
+function resumePointFromPlaylist(): PlaybackResumePoint | null {
+  const player = playlist;
+  if (!player || !playbackStarted || queue.length === 0) {
+    return null;
+  }
+
+  const index = player.currentIndex;
+  if (index < 0 || index >= queue.length) {
+    return null;
+  }
+
+  const position = player.currentStatus.currentTime;
+  return {
+    songId: queue[index].id,
+    position: Number.isFinite(position) && position > 0 ? position : 0,
+    queueIds: queue.map((song) => song.id),
+    queueIndex: index,
+    shuffled: isShuffled,
+    repeatMode,
+  };
+}
+
+function resumePointFromRestored(): PlaybackResumePoint | null {
+  if (!restored || restored.queue.length === 0) {
+    return null;
+  }
+  const song = restored.queue[restored.queueIndex];
+  if (!song) {
+    return null;
+  }
+
+  return {
+    songId: song.id,
+    position: restored.position,
+    queueIds: restored.queue.map((queuedSong) => queuedSong.id),
+    queueIndex: restored.queueIndex,
+    shuffled: isShuffled,
+    repeatMode,
+  };
+}
+
+function persistLastPlayed(force = false, positionOverride?: number): void {
+  if (!force) {
+    // Position-only updates are checkpointed at most once every five seconds.
+    const now = Date.now();
+    if (now - lastPersistAt < POSITION_PERSIST_INTERVAL_MS) {
+      return;
+    }
+    lastPersistAt = now;
+  } else {
+    lastPersistAt = Date.now();
+  }
+
+  const point = resumePointFromPlaylist() ?? resumePointFromRestored();
+  if (point) {
+    if (positionOverride !== undefined) {
+      point.position = positionOverride;
+    }
+    saveLastPlayed(point, force);
+  }
+}
+
+/** Saves immediately; used when the app leaves the foreground. */
+export function saveLastPlayedNow(): void {
+  persistLastPlayed(true);
+}
+
+/** True when a restored (paused) session has not been materialized yet. */
+function hasRestoredSession(): boolean {
+  return restored !== null && (!playlist || !playbackStarted);
+}
+
+/**
+ * A restored session is UI-only (no native player), so the idle auto-release
+ * timer does not apply to it.
+ */
+export function isRestoredSession(): boolean {
+  return hasRestoredSession();
 }
 
 function applyPlaybackStatus(status: AudioPlaylistStatus): void {
@@ -143,6 +239,10 @@ function applyPlaybackStatus(status: AudioPlaylistStatus): void {
   if (status.playing && !status.isBuffering) {
     playbackIntent = true;
   } else if (!status.playing && !status.isBuffering) {
+    if (playbackIntent) {
+      // A pause (including one from the notification) is a checkpoint.
+      persistLastPlayed(true);
+    }
     playbackIntent = false;
   }
 }
@@ -268,6 +368,17 @@ function canSkipNext(): boolean {
 function attachPlaylistListeners(player: AudioPlaylist, songs: Song[]): void {
   playlistSubscriptions = [
     player.addListener('playlistStatusUpdate', (status) => {
+      // The queue ended naturally with repeat off: fully stop and release so
+      // the media notification and native player do not linger.
+      if (
+        status.didJustFinish &&
+        repeatMode === 'none' &&
+        nextQueueIndex(status.currentIndex) === null
+      ) {
+        void stopAndRelease();
+        return;
+      }
+
       applyPlaybackStatus(status);
       const error = getErrorMessage(status);
       playbackListeners.forEach((listener) => {
@@ -310,6 +421,7 @@ function attachPlaylistListeners(player: AudioPlaylist, songs: Song[]): void {
         }
       }
 
+      persistLastPlayed(true, 0);
       notifyPlaybackChange();
     }),
   ];
@@ -454,7 +566,26 @@ function applyOrderOptions(options: PlayQueueOptions | undefined): void {
 
 export async function getPlaybackSnapshot(): Promise<PlaybackSnapshot> {
   await initializePlayer();
-  if (!playlist) {
+
+  if (hasRestoredSession() && restored) {
+    const restoredSong = restored.queue[restored.queueIndex] ?? null;
+    return {
+      queue: restored.queue,
+      queueOrder: null,
+      queueIndex: restoredSong ? restored.queueIndex : null,
+      currentSong: restoredSong,
+      playbackState: restoredSong ? 'paused' : null,
+      position: restoredSong ? restored.position : 0,
+      duration: restoredSong?.duration ?? 0,
+      buffered: 0,
+      isShuffled,
+      repeatMode,
+      canSkipNext:
+        repeatMode === 'all' || restored.queueIndex < restored.queue.length - 1,
+    };
+  }
+
+  if (!playlist || !playbackStarted) {
     return {
       queue: [],
       queueOrder: activeOrder(),
@@ -554,6 +685,9 @@ export async function playQueue(
       throw new Error('The selected song is no longer available in the playback queue.');
     }
 
+    // A fresh selection supersedes any restored session.
+    restored = null;
+
     const currentPlaylist = playlist;
     const queueMatchesCurrent =
       currentPlaylist !== null &&
@@ -581,12 +715,190 @@ export async function playQueue(
     }
 
     playbackIntent = true;
+    playbackStarted = true;
     expectedTrackIndex = queueIndex !== player.currentIndex ? queueIndex : null;
     player.skipTo(queueIndex);
-    activateLockScreen(player, queueIndex);
     player.play();
+    // Notification/lock-screen setup happens after the audio has been asked to
+    // start so it can never delay the first sound.
+    activateLockScreen(player, queueIndex);
+    persistLastPlayed(true);
     notifyPlaybackChange();
   });
+}
+
+/**
+ * Builds the native playlist ahead of the first tap. Creating 900+ media items
+ * is the slowest part of starting playback, so it runs in the background once
+ * the library is known instead of on the tap. Never starts playback.
+ */
+export async function warmUpPlayer(songs: Song[]): Promise<void> {
+  if (songs.length === 0) {
+    return;
+  }
+
+  await initializePlayer();
+  await enqueue(() => {
+    // Keep the single-player rule: never create a second playlist. A restored
+    // session is materialized with its own queue on first play instead.
+    if (playlist || restored) {
+      return;
+    }
+
+    queue = songs;
+    validatedQueues.add(songs);
+    playbackStarted = false;
+    resetOrderState(undefined, 0);
+    playlist = createPlaylist(songs);
+    notifyPlaybackChange();
+  });
+}
+
+/**
+ * Restores the last session into the paused snapshot only. It never creates the
+ * native player, plays audio, or activates the media notification; that happens
+ * lazily on the first play. Returns true when a session was restored.
+ */
+export async function restoreLastPlayed(
+  library: Song[],
+  savedData?: LastPlayedData | null,
+): Promise<boolean> {
+  if (restoreAttempted) {
+    return false;
+  }
+  restoreAttempted = true;
+
+  if (library.length === 0 || playbackStarted || playlist || queue.length > 0) {
+    return false;
+  }
+
+  let saved = savedData;
+  if (saved === undefined) {
+    try {
+      saved = await readLastPlayed();
+    } catch {
+      saved = null;
+    }
+  }
+  if (!saved) {
+    return false;
+  }
+  // A tap may have started playback while the storage read was in flight.
+  if (playbackStarted || playlist || queue.length > 0) {
+    return false;
+  }
+
+  const songsById = new Map(library.map((song) => [song.id, song]));
+  const rebuilt: Song[] = [];
+  // Saved queue slots mapped to their index in the rebuilt queue, or -1.
+  const rebuiltIndices: number[] = [];
+  for (const id of saved.queueIds) {
+    const song = songsById.get(id);
+    if (!song) {
+      rebuiltIndices.push(-1);
+      continue;
+    }
+    rebuiltIndices.push(rebuilt.length);
+    rebuilt.push(song);
+  }
+  if (rebuilt.length === 0) {
+    return false;
+  }
+
+  // Locate the saved song; if its file is gone, fall back to the next valid
+  // song in the saved queue order.
+  let savedSlot = -1;
+  for (let slot = saved.queueIndex; slot < rebuiltIndices.length; slot += 1) {
+    if (rebuiltIndices[slot] >= 0) {
+      savedSlot = slot;
+      break;
+    }
+  }
+  if (savedSlot < 0) {
+    savedSlot = rebuiltIndices.findIndex((index) => index >= 0);
+  }
+  if (savedSlot < 0) {
+    return false;
+  }
+
+  const queueIndex = rebuiltIndices[savedSlot];
+  const song = rebuilt[queueIndex];
+  isShuffled = saved.shuffled;
+  repeatMode = saved.repeatMode;
+  restored = {
+    queue: rebuilt,
+    queueIndex,
+    position: savedSlot === saved.queueIndex ? clampResumePosition(saved.position, song) : 0,
+  };
+  notifyPlaybackChange();
+  return true;
+}
+
+function clampResumePosition(position: number, song: Song): number {
+  if (!Number.isFinite(position) || position <= 0) {
+    return 0;
+  }
+  const duration = song.duration ?? 0;
+  if (duration > 0 && position >= duration - 1) {
+    // Never resume at the very end of a track.
+    return 0;
+  }
+  return position;
+}
+
+/** Builds the native player for a restored session. Runs inside `enqueue`. */
+async function startRestoredPlayback(): Promise<boolean> {
+  const entry = restored;
+  if (!entry || entry.queue.length === 0) {
+    return false;
+  }
+  restored = null;
+
+  // Keep the single-player rule: drop any pre-warmed playlist before creating
+  // the one that matches the restored queue.
+  releasePlaylist();
+  queue = entry.queue;
+  validatedQueues.add(entry.queue);
+  resetOrderState({ shuffled: isShuffled }, entry.queueIndex);
+  const player = createPlaylist(entry.queue);
+  playlist = player;
+
+  playbackIntent = true;
+  playbackStarted = true;
+  expectedTrackIndex = entry.queueIndex !== player.currentIndex ? entry.queueIndex : null;
+  player.skipTo(entry.queueIndex);
+  if (entry.position > 0) {
+    await player.seekTo(entry.position);
+  }
+  player.play();
+  // Notification/lock-screen setup happens after the audio has been asked to
+  // start so it can never delay the first sound.
+  activateLockScreen(player, entry.queueIndex);
+  persistLastPlayed(true);
+  notifyPlaybackChange();
+  return true;
+}
+
+function restoredNextIndex(): number | null {
+  if (!restored) {
+    return null;
+  }
+  const next = restored.queueIndex + 1;
+  if (next < restored.queue.length) {
+    return next;
+  }
+  return repeatMode === 'all' ? 0 : null;
+}
+
+function restoredPreviousIndex(): number | null {
+  if (!restored) {
+    return null;
+  }
+  const previous = restored.queueIndex - 1;
+  if (previous >= 0) {
+    return previous;
+  }
+  return repeatMode === 'all' ? restored.queue.length - 1 : null;
 }
 
 function activateLockScreen(player: AudioPlaylist, index = player.currentIndex): void {
@@ -603,7 +915,10 @@ function activateLockScreen(player: AudioPlaylist, index = player.currentIndex):
 
 export async function play(): Promise<void> {
   await initializePlayer();
-  await enqueue(() => {
+  await enqueue(async () => {
+    if (await startRestoredPlayback()) {
+      return;
+    }
     if (queue.length === 0) {
       throw new Error('Choose a song from your library before starting playback.');
     }
@@ -614,6 +929,7 @@ export async function play(): Promise<void> {
     playbackIntent = true;
     activateLockScreen(player);
     player.play();
+    persistLastPlayed(true);
     notifyPlaybackChange();
   });
 }
@@ -623,13 +939,19 @@ export async function pause(): Promise<void> {
   await enqueue(() => {
     playbackIntent = false;
     playlist?.pause();
+    persistLastPlayed(true);
     notifyPlaybackChange();
   });
 }
 
 export async function togglePlayback(): Promise<void> {
   await initializePlayer();
-  await enqueue(() => {
+  await enqueue(async () => {
+    // The first press after a restart materializes the restored session.
+    if (await startRestoredPlayback()) {
+      return;
+    }
+
     const player = playlist;
     if (!player) {
       throw new Error('Choose a song from your library before starting playback.');
@@ -638,6 +960,7 @@ export async function togglePlayback(): Promise<void> {
     if (playbackIntent) {
       playbackIntent = false;
       player.pause();
+      persistLastPlayed(true);
     } else {
       playbackIntent = true;
       activateLockScreen(player);
@@ -656,6 +979,7 @@ export async function stop(): Promise<void> {
     }
     playbackIntent = false;
     player.pause();
+    persistLastPlayed(true);
     await player.seekTo(0);
     player.clearLockScreenControls();
     notifyPlaybackChange();
@@ -665,6 +989,18 @@ export async function stop(): Promise<void> {
 export async function skipToNext(): Promise<void> {
   await initializePlayer();
   await enqueue(async () => {
+    if (restored) {
+      const targetIndex = restoredNextIndex();
+      if (targetIndex === null) {
+        return;
+      }
+      restored.queueIndex = targetIndex;
+      restored.position = 0;
+      persistLastPlayed(true);
+      notifyPlaybackChange();
+      return;
+    }
+
     const player = playlist;
     if (!player) {
       return;
@@ -681,6 +1017,7 @@ export async function skipToNext(): Promise<void> {
 
     expectedTrackIndex = targetIndex;
     player.skipTo(targetIndex);
+    persistLastPlayed(true);
     notifyPlaybackChange();
   });
 }
@@ -688,6 +1025,18 @@ export async function skipToNext(): Promise<void> {
 export async function skipToPrevious(): Promise<void> {
   await initializePlayer();
   await enqueue(async () => {
+    if (restored) {
+      const targetIndex = restoredPreviousIndex();
+      if (targetIndex === null) {
+        return;
+      }
+      restored.queueIndex = targetIndex;
+      restored.position = 0;
+      persistLastPlayed(true);
+      notifyPlaybackChange();
+      return;
+    }
+
     const player = playlist;
     if (!player) {
       return;
@@ -706,6 +1055,7 @@ export async function skipToPrevious(): Promise<void> {
 
     expectedTrackIndex = targetIndex;
     player.skipTo(targetIndex);
+    persistLastPlayed(true);
     notifyPlaybackChange();
   });
 }
@@ -713,6 +1063,15 @@ export async function skipToPrevious(): Promise<void> {
 export async function toggleShuffle(): Promise<void> {
   await initializePlayer();
   await enqueue(() => {
+    if (!playlist && restored) {
+      // A restored session has no native queue yet; the choice is applied when
+      // the first play builds it.
+      isShuffled = !isShuffled;
+      persistLastPlayed(true);
+      notifyPlaybackChange();
+      return;
+    }
+
     if (!playlist || queue.length < 2) {
       return;
     }
@@ -727,6 +1086,7 @@ export async function toggleShuffle(): Promise<void> {
       shuffleOrder = buildShuffleOrder(queue.length, playlist.currentIndex);
     }
     rebuildOrderPositions();
+    persistLastPlayed(true);
     notifyPlaybackChange();
   });
 }
@@ -740,6 +1100,7 @@ export async function toggleRepeatMode(): Promise<void> {
     if (playlist) {
       playlist.loop = repeatMode;
     }
+    persistLastPlayed(true);
     notifyPlaybackChange();
   });
 }
@@ -750,10 +1111,51 @@ export async function seekTo(position: number): Promise<void> {
     throw new RangeError('Seek position must be a non-negative number of seconds.');
   }
   await enqueue(async () => {
+    if (!playlist && restored) {
+      const song = restored.queue[restored.queueIndex];
+      const duration = song?.duration ?? 0;
+      restored.position = duration > 0 ? Math.min(position, duration) : position;
+      persistLastPlayed(true);
+      notifyPlaybackChange();
+      return;
+    }
     if (!playlist) {
       throw new Error('There is no song to seek.');
     }
     await playlist.seekTo(position);
+  });
+}
+
+/**
+ * Stops the song, removes the media notification and fully releases the native
+ * player so it can be freed from memory. The playlist is recreated lazily by
+ * `playQueue` the next time a song is played. Safe to call more than once.
+ */
+export async function stopAndRelease(): Promise<void> {
+  // Invalidate any in-flight load so a stale request cannot recreate the
+  // player after it has been released.
+  loadRequestId += 1;
+  await enqueue(async () => {
+    const player = playlist;
+    // Keep the resume point even though the player is going away.
+    persistLastPlayed(true);
+    restored = null;
+    playbackIntent = false;
+    playbackStarted = false;
+
+    if (player) {
+      player.pause();
+      await player.seekTo(0);
+      player.setActiveForLockScreen(false);
+      releasePlaylist();
+    }
+
+    queue = [];
+    isShuffled = false;
+    shuffleOrder = null;
+    baseOrder = null;
+    orderPositions = [];
+    notifyPlaybackChange();
   });
 }
 
@@ -765,6 +1167,7 @@ export async function releasePlayback(): Promise<void> {
   loadRequestId += 1;
   await enqueue(() => {
     releasePlaylist();
+    playbackStarted = false;
     queue = [];
     isShuffled = false;
     shuffleOrder = null;
